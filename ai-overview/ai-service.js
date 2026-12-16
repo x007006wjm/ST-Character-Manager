@@ -401,8 +401,21 @@ export function getAIConfig() {
     return {
         baseUrl: state.settings.openaiBaseUrl || 'https://api.openai.com/v1',
         apiKey: state.settings.openaiApiKey || '',
-        model: state.settings.openaiModel || 'gpt-3.5-turbo'
+        model: state.settings.openaiModel || 'gpt-3.5-turbo',
+        reasoningEffort: state.settings.reasoningEffort || 'default'
     };
+}
+
+/**
+ * 开启深度思考时保护 maxTokens 下限，避免思维链耗尽额度导致 JSON 截断
+ */
+function resolveEffectiveMaxTokens(maxTokens, reasoningEffort) {
+    if (typeof maxTokens !== 'number' || maxTokens <= 0) return maxTokens;
+    if (reasoningEffort === 'high') return Math.max(maxTokens, 8192);
+    if (reasoningEffort === 'medium' || reasoningEffort === 'low' || reasoningEffort === 'auto') {
+        return Math.max(maxTokens, 4096);
+    }
+    return maxTokens;
 }
 
 /**
@@ -421,12 +434,16 @@ async function callOpenAI(config, prompt, maxTokens = 2048) {
         { role: 'system', content: AI_OVERVIEW_SYSTEM_PROMPT },
         { role: 'user', content: prompt }
     ];
+    const reasoningEffort = config.reasoningEffort || state.settings.reasoningEffort || 'default';
+    const effectiveMaxTokens = resolveEffectiveMaxTokens(maxTokens, reasoningEffort);
     const body = buildChatCompletionBody({
         model,
         messages,
         temperature: 1.0,
-        maxTokens,
-        stream: false
+        maxTokens: effectiveMaxTokens,
+        stream: false,
+        baseUrl: config.baseUrl,
+        reasoningEffort
     });
     
     if (state.settings.debugMode) {
@@ -487,12 +504,16 @@ async function callOpenAIStreaming(config, prompt, onChunk, maxTokens = 4096, si
         { role: 'system', content: AI_OVERVIEW_SYSTEM_PROMPT },
         { role: 'user', content: prompt }
     ];
+    const reasoningEffort = config.reasoningEffort || state.settings.reasoningEffort || 'default';
+    const effectiveMaxTokens = resolveEffectiveMaxTokens(maxTokens, reasoningEffort);
     const body = buildChatCompletionBody({
         model,
         messages,
         temperature: 1.0,
-        maxTokens,
-        stream: true
+        maxTokens: effectiveMaxTokens,
+        stream: true,
+        baseUrl: config.baseUrl,
+        reasoningEffort
     });
     
     // 输出请求日志（仅在 debugMode 下）

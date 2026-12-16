@@ -36,6 +36,7 @@ export const defaultSettings = {
     openaiBaseUrl: 'https://api.openai.com/v1',
     openaiApiKey: '',
     openaiModel: 'gpt-3.5-turbo',
+    reasoningEffort: 'default', // 思考强度（火山方舟/推理模型）: 'default' | 'disabled' | 'minimal' | 'low' | 'medium' | 'high' | 'auto'
     translationPrompt: '', // 用户自定义的额外提示词（显示在翻译界面的"翻译指导"中）
     singleGroupMode: false, // 防截断模式 (Batch Size = 1)
     retryCount: 0, // 翻译失败重试次数
@@ -105,6 +106,10 @@ const migrateSettings = (settings, rawSettings = {}) => {
     }
     if (settings.aiOverwriteSummary === undefined || settings.aiOverwriteSummary === null) {
         settings.aiOverwriteSummary = false;
+    }
+    const validReasoningEfforts = ['default', 'disabled', 'minimal', 'low', 'medium', 'high', 'auto'];
+    if (!validReasoningEfforts.includes(settings.reasoningEffort)) {
+        settings.reasoningEffort = 'default';
     }
     
     // 封面显示模式设置迁移（确保旧用户升级后 coverDisplay 配置完整）

@@ -11,6 +11,18 @@ import { authFetch, getFetchApi } from '../api.js';
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
+export const REASONING_EFFORT_OPTIONS = [
+    { value: 'default', label: '跟随模型默认（不传参数）' },
+    { value: 'disabled', label: '关闭思考（极速 / 省 Token）' },
+    { value: 'minimal', label: '极简思考（minimal）' },
+    { value: 'low', label: '低强度思考（low）' },
+    { value: 'medium', label: '中强度思考（medium）' },
+    { value: 'high', label: '高强度深度思考（high）' },
+    { value: 'auto', label: '自适应思考（auto，火山方舟）' }
+];
+
+const VALID_REASONING_EFFORTS = new Set(REASONING_EFFORT_OPTIONS.map(opt => opt.value));
+
 const GEMINI_SAFETY_SETTINGS = [
     { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
     { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
@@ -224,6 +236,40 @@ export function isGeminiModel(model) {
 }
 
 /**
+ * 判断是否为火山引擎方舟（Volcengine Ark）端点或豆包/方舟接入点模型
+ * @param {string} baseUrl
+ * @param {string} [model='']
+ * @returns {boolean}
+ */
+export function isVolcengineEndpoint(baseUrl, model = '') {
+    try {
+        const u = new URL(String(baseUrl || '').trim());
+        const host = u.hostname.toLowerCase();
+        if (
+            host === 'volces.com' ||
+            host.endsWith('.volces.com') ||
+            host === 'volcengine.com' ||
+            host.endsWith('.volcengine.com')
+        ) {
+            return true;
+        }
+    } catch (_) {}
+    const m = String(model || '').trim().toLowerCase();
+    const baseName = m.includes('/') ? m.split('/').pop() : m;
+    return /^ep-\d/.test(baseName) || /doubao/i.test(baseName);
+}
+
+/**
+ * 归一化思考强度枚举值
+ * @param {string} effort
+ * @returns {'default'|'disabled'|'minimal'|'low'|'medium'|'high'|'auto'}
+ */
+export function normalizeReasoningEffort(effort) {
+    const val = String(effort || 'default').trim().toLowerCase();
+    return VALID_REASONING_EFFORTS.has(val) ? val : 'default';
+}
+
+/**
  * 构建高兼容性的 Chat Completions 请求体
  * @param {object} params
  * @param {string} params.model
@@ -231,9 +277,19 @@ export function isGeminiModel(model) {
  * @param {number} [params.temperature]
  * @param {number} [params.maxTokens]
  * @param {boolean} [params.stream=false]
+ * @param {string} [params.baseUrl='']
+ * @param {string} [params.reasoningEffort='default']
  * @returns {object}
  */
-export function buildChatCompletionBody({ model, messages, temperature, maxTokens, stream = false }) {
+export function buildChatCompletionBody({
+    model,
+    messages,
+    temperature,
+    maxTokens,
+    stream = false,
+    baseUrl = '',
+    reasoningEffort = 'default'
+}) {
     const body = {
         model,
         messages
@@ -260,6 +316,30 @@ export function buildChatCompletionBody({ model, messages, temperature, maxToken
     // 仅在 Gemini 模型上附加 safety_settings，防止火山/OpenAI/DeepSeek/Claude/严格中转站报 400
     if (isGeminiModel(model)) {
         body.safety_settings = GEMINI_SAFETY_SETTINGS;
+    }
+
+    // 思考强度参数（重点适配火山引擎方舟 thinking + reasoning_effort，同时兼容通用 OpenAI 推理模型）
+    const effort = normalizeReasoningEffort(reasoningEffort);
+    if (effort !== 'default') {
+        const isVolc = isVolcengineEndpoint(baseUrl, model);
+        if (isVolc) {
+            if (effort === 'disabled') {
+                body.thinking = { type: 'disabled' };
+            } else if (effort === 'auto') {
+                body.thinking = { type: 'auto' };
+            } else if (effort === 'minimal') {
+                // 豆包 Seed 系列以 reasoning_effort: 'minimal' 表示极简/跳过思考，避免与 thinking.type 冲突
+                body.reasoning_effort = 'minimal';
+            } else {
+                // low / medium / high：组合显式开启思考与推理强度档位
+                body.thinking = { type: 'enabled' };
+                body.reasoning_effort = effort;
+            }
+        } else if (effort === 'disabled') {
+            body.reasoning_effort = 'none';
+        } else if (effort !== 'auto') {
+            body.reasoning_effort = effort;
+        }
     }
 
     return body;
@@ -291,17 +371,101 @@ export function buildSTProxyGenerateBody({ baseUrl, apiKey, body }) {
     } else if (typeof body.max_completion_tokens === 'number') {
         proxyPayload.max_tokens = body.max_completion_tokens;
     }
+
+    // 通过酒馆后端 custom_include_body 原样透传扩展字段（safety_settings / thinking / reasoning_effort）
+    const customExtraBody = {};
     if (body.safety_settings) {
-        proxyPayload.custom_include_body = JSON.stringify({ safety_settings: body.safety_settings });
+        customExtraBody.safety_settings = body.safety_settings;
+    }
+    if (body.thinking) {
+        customExtraBody.thinking = body.thinking;
+    }
+    if (body.reasoning_effort) {
+        customExtraBody.reasoning_effort = body.reasoning_effort;
+    }
+    if (Object.keys(customExtraBody).length > 0) {
+        proxyPayload.custom_include_body = JSON.stringify(customExtraBody);
     }
 
     return proxyPayload;
 }
 
 /**
- * 发送 Chat Completions 请求（内置酒馆后端无跨域自动转发）
+ * 根据上游 HTTP 400 报错内容，对 thinking / reasoning_effort 执行智能分级降级
+ * 兼容不同代际火山方舟模型（Doubao-Seed-1.6/1.8/2.0、Doubao-1.5-thinking、DeepSeek-R1 与普通非思考模型）
+ * @param {object} currentBody
+ * @param {string} errorText
+ * @param {string} baseUrl
+ * @param {Set<string>} triedSignatures
+ * @returns {object|null}
+ */
+export function getNextThinkingFallbackBody(currentBody, errorText, baseUrl, triedSignatures) {
+    if (!currentBody || (!currentBody.thinking && !currentBody.reasoning_effort)) {
+        return null;
+    }
+    const err = String(errorText || '');
+    if (!/thinking|reasoning_effort|reasoning|invalid\s*parameter|invalid_request|unknown|unmarshal|unsupported|extra_forbidden|not\s*support/i.test(err)) {
+        return null;
+    }
+
+    const isVolc = isVolcengineEndpoint(baseUrl, currentBody.model);
+    const hasThinking = Boolean(currentBody.thinking);
+    const hasEffort = Boolean(currentBody.reasoning_effort);
+    const mentionsEffort = /reasoning_effort|reasoning\.effort/i.test(err);
+    const mentionsThinking = /\bthinking\b/i.test(err);
+
+    const candidates = [];
+
+    if (hasThinking && hasEffort) {
+        const onlyThinking = { ...currentBody };
+        delete onlyThinking.reasoning_effort;
+        const onlyEffort = { ...currentBody };
+        delete onlyEffort.thinking;
+
+        if (mentionsEffort && !mentionsThinking) {
+            // 老款思考模型（如 Doubao-1.5-thinking / DeepSeek-R1）只认 thinking
+            candidates.push(onlyThinking, onlyEffort);
+        } else if (mentionsThinking && !mentionsEffort) {
+            // 仅认 reasoning_effort 的模型/网关
+            candidates.push(onlyEffort, onlyThinking);
+        } else {
+            candidates.push(onlyEffort, onlyThinking);
+        }
+    } else if (hasThinking && !hasEffort) {
+        if (isVolc && currentBody.thinking?.type === 'disabled') {
+            const minimalFallback = { ...currentBody, reasoning_effort: 'minimal' };
+            delete minimalFallback.thinking;
+            candidates.push(minimalFallback);
+        }
+    } else if (!hasThinking && hasEffort) {
+        if (isVolc && currentBody.reasoning_effort === 'minimal') {
+            const disabledFallback = { ...currentBody, thinking: { type: 'disabled' } };
+            delete disabledFallback.reasoning_effort;
+            candidates.push(disabledFallback);
+        }
+    }
+
+    // 最终兜底：剥离所有思考控制参数，保证非思考模型也能正常出结果
+    const stripped = { ...currentBody };
+    delete stripped.thinking;
+    delete stripped.reasoning_effort;
+    candidates.push(stripped);
+
+    for (const candidate of candidates) {
+        const sig = JSON.stringify({ t: candidate.thinking || null, r: candidate.reasoning_effort || null });
+        if (!triedSignatures.has(sig)) {
+            triedSignatures.add(sig);
+            return candidate;
+        }
+    }
+    return null;
+}
+
+/**
+ * 发送 Chat Completions 请求（内置酒馆后端无跨域自动转发 + 思考参数 400 智能分级降级）
  * - 已知无 CORS 域名（如火山引擎方舟、阿里百炼等）直接走 SillyTavern 后端 /api/backends/chat-completions/generate
  * - 其余地址优先直连；若触发浏览器 CORS / Failed to fetch，自动记住域名并透明切换酒馆后端转发
+ * - 若因模型不支持某项思考参数（thinking / reasoning_effort）返回 400，按模型代际自动分级降级重试
  *
  * @param {object} params
  * @param {string} params.baseUrl
@@ -315,49 +479,77 @@ export async function requestChatCompletion({ baseUrl, apiKey, body, signal = nu
     const directHeaders = buildAuthHeaders(apiKey);
     const fetchApi = getFetchApi();
 
-    const sendViaSTProxy = async () => {
-        const proxyPayload = buildSTProxyGenerateBody({ baseUrl, apiKey, body });
-        return await authFetch('/api/backends/chat-completions/generate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(proxyPayload),
-            signal
-        });
-    };
+    const executeRequest = async (reqBody) => {
+        const sendViaSTProxy = async () => {
+            const proxyPayload = buildSTProxyGenerateBody({ baseUrl, apiKey, body: reqBody });
+            return await authFetch('/api/backends/chat-completions/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(proxyPayload),
+                signal
+            });
+        };
 
-    const sendDirect = async () => {
-        return await fetchApi(directUrl, {
-            method: 'POST',
-            headers: directHeaders,
-            body: JSON.stringify(body),
-            signal
-        });
-    };
+        const sendDirect = async () => {
+            return await fetchApi(directUrl, {
+                method: 'POST',
+                headers: directHeaders,
+                body: JSON.stringify(reqBody),
+                signal
+            });
+        };
 
-    if (shouldPreferSTProxy(baseUrl)) {
-        try {
-            const proxyRes = await sendViaSTProxy();
-            // 若当前不在酒馆后端环境（如本地单测/独立调试导致 404），再尝试直连
-            if (proxyRes.status !== 404) {
-                return proxyRes;
+        if (shouldPreferSTProxy(baseUrl)) {
+            try {
+                const proxyRes = await sendViaSTProxy();
+                // 若当前不在酒馆后端环境（如本地单测/独立调试导致 404），再尝试直连
+                if (proxyRes.status !== 404) {
+                    return proxyRes;
+                }
+            } catch (proxyErr) {
+                if (proxyErr?.name === 'AbortError' || signal?.aborted) throw proxyErr;
+                console.warn('[CharManager] [LLM] 酒馆后端转发失败，尝试浏览器直连:', proxyErr.message);
             }
-        } catch (proxyErr) {
-            if (proxyErr?.name === 'AbortError' || signal?.aborted) throw proxyErr;
-            console.warn('[CharManager] [LLM] 酒馆后端转发失败，尝试浏览器直连:', proxyErr.message);
+            return await sendDirect();
         }
-        return await sendDirect();
+
+        try {
+            return await sendDirect();
+        } catch (directErr) {
+            if (!isLikelyCorsOrNetworkError(directErr) || signal?.aborted) {
+                throw directErr;
+            }
+            console.warn('[CharManager] [LLM] 浏览器直连被拦截（疑似 CORS），自动切换酒馆后端转发:', directErr.message);
+            markOriginCorsBlocked(baseUrl);
+            return await sendViaSTProxy();
+        }
+    };
+
+    let activeBody = body;
+    const triedSignatures = new Set([
+        JSON.stringify({ t: activeBody?.thinking || null, r: activeBody?.reasoning_effort || null })
+    ]);
+
+    let res = await executeRequest(activeBody);
+
+    // 针对 thinking / reasoning_effort 的 400 参数不兼容进行最多 2 次分级降级重试
+    for (let retry = 0; retry < 2 && res.status === 400 && (activeBody?.thinking || activeBody?.reasoning_effort); retry++) {
+        let errText = '';
+        try {
+            errText = typeof res.clone === 'function' ? await res.clone().text() : '';
+        } catch (_) {}
+        const fallbackBody = getNextThinkingFallbackBody(activeBody, errText, baseUrl, triedSignatures);
+        if (!fallbackBody) break;
+
+        console.warn('[CharManager] [LLM] 模型对当前思考强度参数返回 400，自动降级参数重试:', {
+            thinking: fallbackBody.thinking || null,
+            reasoning_effort: fallbackBody.reasoning_effort || null
+        });
+        activeBody = fallbackBody;
+        res = await executeRequest(activeBody);
     }
 
-    try {
-        return await sendDirect();
-    } catch (directErr) {
-        if (!isLikelyCorsOrNetworkError(directErr) || signal?.aborted) {
-            throw directErr;
-        }
-        console.warn('[CharManager] [LLM] 浏览器直连被拦截（疑似 CORS），自动切换酒馆后端转发:', directErr.message);
-        markOriginCorsBlocked(baseUrl);
-        return await sendViaSTProxy();
-    }
+    return res;
 }
 
 /**

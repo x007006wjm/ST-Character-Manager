@@ -5,7 +5,14 @@ import { syncAllTags, createTag } from './data.js';
 import { clearAllCache } from './db.js';
 import { galleryCountCache } from './gallery.js';
 import { FIXED_TRANSLATION_REQUIREMENTS } from './translation/translation-service.js';
-import { requestModelsList, hasValidApiKey, extractModelsList, isLocalEndpoint } from './utils/llm-api.js';
+import { requestModelsList, hasValidApiKey, extractModelsList, isLocalEndpoint, REASONING_EFFORT_OPTIONS } from './utils/llm-api.js';
+
+function renderReasoningEffortOptions(currentEffort) {
+    const current = currentEffort || 'default';
+    return REASONING_EFFORT_OPTIONS
+        .map(opt => `<option value="${opt.value}" ${current === opt.value ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`)
+        .join('');
+}
 import manifest from './manifest.json' with { type: 'json' };
 
 /**
@@ -715,6 +722,16 @@ export function showSettingsDialog({ createBaseDialog, toggleTheme, renderView, 
                             <input type="text" id="cmSetOpenaiModelInput" class="cm-input" value="${escapeHtml(settings.openaiModel || '')}" placeholder="手动输入模型名或火山接入点 ID (如 ep-xxx / doubao-seed-1-6)" style="width:100%;box-sizing:border-box;font-size:12px;padding:6px 10px;">
                             <div id="cmSetModelStatusMain" class="cm-setting-status"></div>
                         </div>
+                    </div>
+
+                    <div class="cm-setting-item" style="margin:0;margin-bottom:8px">
+                        <div class="cm-setting-label">
+                            <span style="font-size:12px">思考强度（火山方舟 / 推理模型）</span>
+                            <small>调节豆包 Seed 等思考模型的推理深度；批量翻译推荐「关闭」或「极简」提速省 Token</small>
+                        </div>
+                        <select id="cmSetReasoningEffort" class="cm-select-input">
+                            ${renderReasoningEffortOptions(settings.reasoningEffort)}
+                        </select>
                     </div>
 
                     <div class="cm-setting-item" style="margin:0">
@@ -1677,6 +1694,15 @@ export function showTranslationSettingsDialog(createBaseDialog, notify, onSettin
                             <div id="cmSetModelStatusMain" class="cm-setting-status"></div>
                         </div>
                     </div>
+                    <div class="cm-setting-item">
+                        <div class="cm-setting-label">
+                            <span>思考强度（火山方舟 / 推理模型）</span>
+                            <small>调节豆包 Seed 等思考模型的推理深度；批量翻译推荐「关闭」或「极简」提速省 Token</small>
+                        </div>
+                        <select id="cmSetReasoningEffort" class="cm-select-input">
+                            ${renderReasoningEffortOptions(settings.reasoningEffort)}
+                        </select>
+                    </div>
                 </div>
                 
                 <div class="cm-setting-item">
@@ -1792,6 +1818,15 @@ function bindApiInputEvents(ov) {
         };
         modelInput.oninput = syncManualModel;
         modelInput.onchange = syncManualModel;
+    }
+
+    // 思考强度选择（火山方舟 / 推理模型）
+    const reasoningEffortSel = ov.querySelector('#cmSetReasoningEffort');
+    if (reasoningEffortSel) {
+        reasoningEffortSel.onchange = (e) => {
+            state.settings.reasoningEffort = e.target.value;
+            saveSettings();
+        };
     }
 }
 

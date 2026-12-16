@@ -422,11 +422,14 @@ export class TranslationService {
         }
         const externalSignal = options.signal || null;
 
+        const reasoningEffort = this.settings.reasoningEffort || 'default';
         const body = buildChatCompletionBody({
             model,
             messages,
             temperature: 0.7,
-            stream: false
+            stream: false,
+            baseUrl,
+            reasoningEffort
         });
 
         // 创建新的 AbortController；外部 signal 由调用方持有，不覆盖模块级 controller
@@ -498,11 +501,14 @@ export class TranslationService {
             throw new Error('未填写模型名称或接入点 ID，请在设置中填写（如 ep-xxx / doubao-xxx / deepseek-chat）');
         }
 
+        const reasoningEffort = this.settings.reasoningEffort || 'default';
         const body = buildChatCompletionBody({
             model,
             messages,
             temperature: 0.7,
-            stream: true
+            stream: true,
+            baseUrl,
+            reasoningEffort
         });
 
         const fallbackToNonStreaming = async () => {
