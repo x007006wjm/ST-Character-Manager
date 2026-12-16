@@ -5,7 +5,7 @@
 import { applyAIOverviewToCard, applyTagsByNames } from '../data.js';
 import { sanitizeTags, checkCharHasTags, getCharacterFileName } from '../utils.js';
 import { getCmManager } from '../st-tags.js';
-import { parseStreamingOverviewChunk, StreamingParserState } from '../utils/streaming-parser.js';
+import { parseStreamingOverviewChunk, StreamingParserState, cleanJsonText } from '../utils/streaming-parser.js';
 
 /**
  * 安全解析 JSON，处理可能存在的格式问题
@@ -14,33 +14,12 @@ import { parseStreamingOverviewChunk, StreamingParserState } from '../utils/stre
  */
 function safeParseJson(text) {
     if (!text) return null;
-    
     try {
         return JSON.parse(text);
     } catch (e) {
         try {
-            let cleanText = text.trim();
-            
-            cleanText = cleanText
-                .replace(/```json\s*/gi, '')
-                .replace(/```\s*$/g, '')
-                .trim();
-            
-            const firstBrace = cleanText.indexOf('{');
-            const firstBracket = cleanText.indexOf('[');
-            
-            if (firstBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
-                const lastBrace = cleanText.lastIndexOf('}');
-                if (lastBrace !== -1 && lastBrace > firstBrace) {
-                    cleanText = cleanText.substring(firstBrace, lastBrace + 1);
-                }
-            } else if (firstBracket !== -1) {
-                const lastBracket = cleanText.lastIndexOf(']');
-                if (lastBracket !== -1 && lastBracket > firstBracket) {
-                    cleanText = cleanText.substring(firstBracket, lastBracket + 1);
-                }
-            }
-            
+            const cleanText = cleanJsonText(text);
+            if (!cleanText) return null;
             return JSON.parse(cleanText);
         } catch (e2) {
             console.error('[CharManager] [AI Overview] JSON Parse Error:', e2);

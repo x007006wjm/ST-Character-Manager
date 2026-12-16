@@ -1,31 +1,36 @@
 import { getSTContext } from '../context.js';
-import { getAuthHeaders, authFetch } from '../api.js';
-import { parseSSELines, parseSSELine, extractSSEContent, StreamingParserState, parseStreamingTranslationChunk } from '../utils/streaming-parser.js';
+import { getFetchApi } from '../api.js';
+import {
+    normalizeChatCompletionsUrl,
+    hasValidApiKey,
+    buildAuthHeaders,
+    buildChatCompletionBody,
+    extractResponseText
+} from '../utils/llm-api.js';
+import {
+    parseSSELines,
+    parseSSELine,
+    extractSSEContent,
+    cleanJsonText,
+    StreamingParserState,
+    parseStreamingTranslationChunk
+} from '../utils/streaming-parser.js';
 import { state } from '../state.js';
 
 /**
- * 安全解析 JSON，处理可能存在的 Markdown 代码块或非标准格式
+ * 安全解析 JSON，处理思考标签、Markdown 代码块或非标准包裹格式
  * @param {string} text - AI 返回的原始文本
  * @returns {any} 解析后的 JSON 对象，失败返回 null
  */
 export function safeParseJson(text) {
     if (!text) return null;
     try {
-        // 尝试直接解析
         return JSON.parse(text);
     } catch (e) {
         try {
-            // 尝试去除 Markdown 代码块 ```json ... ```
-            let cleanText = text.replace(/```json\s*/g, '').replace(/```\s*$/g, '');
-            // 尝试去除首尾空白
-            cleanText = cleanText.trim();
-            // 尝试去除可能存在的非 JSON 字符（例如开头的一些文字说明）
-            const firstBrace = cleanText.indexOf('{');
-            const lastBrace = cleanText.lastIndexOf('}');
-            if (firstBrace !== -1 && lastBrace !== -1) {
-                cleanText = cleanText.substring(firstBrace, lastBrace + 1);
-            }
-            return JSON.parse(cleanText);
+            const cleaned = cleanJsonText(text);
+            if (!cleaned) return null;
+            return JSON.parse(cleaned);
         } catch (e2) {
             console.error('[CharManager] [Translation] JSON Parse Error:', e2);
             return null;
@@ -203,13 +208,13 @@ export class TranslationService {
      * @returns {Promise<{ data: object, cancelled: boolean }>} 翻译结果对象，包含 data（翻译后的键值对）和 cancelled（是否被取消）字段
      */
     async translate(dataToTranslate, charContext, options = {}, onChunk = null) {
-        // API 配置验证
+        // API 配置验证（本地端点如 Ollama / LM Studio 允许空 API Key）
         if (this.settings.translationApi === 'openai') {
-            if (!this.settings.openaiApiKey || !this.settings.openaiApiKey.trim()) {
-                throw new Error('未配置 API Key，请在设置中配置 OpenAI 渠道');
-            }
             if (!this.settings.openaiBaseUrl || !this.settings.openaiBaseUrl.trim()) {
                 throw new Error('未配置 API Base URL，请在设置中配置 OpenAI 渠道');
+            }
+            if (!hasValidApiKey(this.settings.openaiBaseUrl, this.settings.openaiApiKey)) {
+                throw new Error('未配置 API Key，请在设置中配置 OpenAI 渠道（本地端点可留空）');
             }
         }
         
@@ -331,27 +336,33 @@ export class TranslationService {
                 if (onChunk) {
                     // 最终解析（处理剩余缓冲区）
                     const parseResult = parseStreamingTranslationChunk('', parserState, expectedKeys, true);
-                    const { completePairs, incompleteKeys: truncatedKeys, errors } = parseResult;
-                    incompleteKeys = truncatedKeys;
+                    const { completePairs, incompleteKeys: truncatedKeys } = parseResult;
                     Object.assign(result, completePairs);
+                    // 仅保留确实尚未完成的字段，避免对前面 chunk 已完成的字段误报截断
+                    incompleteKeys = truncatedKeys.filter(k => result[k] === undefined);
+
+                    // 兜底：若流式降级或特殊格式导致 parserState 未提取到任何字段，但 responseText 有完整文本，则走 safeParseJson 兜底
+                    if (Object.keys(result).length === 0 && responseText && responseText.trim()) {
+                        const fallbackParsed = safeParseJson(responseText);
+                        if (fallbackParsed && typeof fallbackParsed === 'object') {
+                            Object.assign(result, fallbackParsed);
+                            incompleteKeys = expectedKeys.filter(k => result[k] === undefined);
+                        }
+                    }
 
                     // 处理未完成的字段（截断时保留 undefined，不填充原文）
                     // 这样 UI 层可以标记为错误状态，用户可以重新翻译
                     for (const key of incompleteKeys) {
                         console.warn(`[Translation] 字段 "${key}" 翻译截断，未返回结果`);
-                        // 不填充原文，保持 undefined，让 UI 层标记为错误
                     }
 
                     // 验证并填充缺失字段：只有当字段确实缺失时才填充原文
                     // 但如果是因为截断导致的缺失（incompleteKeys），不应填充原文
                     for (const key of expectedKeys) {
                         if (result[key] === undefined && !incompleteKeys.includes(key)) {
-                            // 只有在 AI 返回中完全缺失该字段时才填充原文
                             result[key] = dataToTranslate[key];
                         }
                     }
-
-                    // 流式模式已完成，跳过 safeParseJson
                 } else {
                     // 非流式模式，使用原有逻辑
                     const parsedResult = safeParseJson(responseText);
@@ -402,44 +413,53 @@ export class TranslationService {
     }
 
     /**
-     * 调用 OpenAI Compatible API
+     * 调用 OpenAI Compatible API（自动兼容多厂商参数与响应格式）
      */
     async _callOpenAI(messages, options = {}) {
-        const url = (this.settings.openaiBaseUrl || 'https://api.openai.com/v1').replace(/\/$/, '') + '/chat/completions';
+        const url = normalizeChatCompletionsUrl(this.settings.openaiBaseUrl);
         const apiKey = this.settings.openaiApiKey || '';
         const model = this.settings.openaiModel || 'gpt-3.5-turbo';
         const externalSignal = options.signal || null;
+        const fetchApi = getFetchApi();
 
-        const headers = {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
-        };
-
-        const body = {
-            model: model,
-            messages: messages,
+        const headers = buildAuthHeaders(apiKey);
+        const body = buildChatCompletionBody({
+            model,
+            messages,
             temperature: 0.7,
-            // Gemini 安全设置：禁用所有内容过滤，避免翻译内容被拦截
-            safety_settings: [
-                { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-                { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-                { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-                { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' }
-            ]
-        };
+            stream: false
+        });
 
         // 创建新的 AbortController；外部 signal 由调用方持有，不覆盖模块级 controller
         if (!externalSignal) {
             this.abortController = new AbortController();
         }
+        const activeSignal = externalSignal || this.abortController.signal;
 
         try {
-            const res = await fetch(url, {
+            let res = await fetchApi(url, {
                 method: 'POST',
-                headers: headers,
+                headers,
                 body: JSON.stringify(body),
-                signal: externalSignal || this.abortController.signal
+                signal: activeSignal
             });
+
+            // 参数兼容降级：若严格网关因 temperature / safety_settings 等扩展参数报 400，用最小标准载荷自动重试一次
+            if (res.status === 400) {
+                const errTxt = await res.text();
+                if (/temperature|safety_settings|unknown|unmarshal|unsupported|extra_forbidden/i.test(errTxt)) {
+                    console.warn('[CharManager] [Translation] 检测到参数不兼容 (400)，使用最小标准载荷重试:', errTxt.slice(0, 200));
+                    const minimalBody = { model, messages };
+                    res = await fetchApi(url, {
+                        method: 'POST',
+                        headers,
+                        body: JSON.stringify(minimalBody),
+                        signal: activeSignal
+                    });
+                } else {
+                    throw new Error(`OpenAI API Error: ${res.status} - ${errTxt}`);
+                }
+            }
 
             if (!res.ok) {
                 const txt = await res.text();
@@ -447,22 +467,18 @@ export class TranslationService {
             }
 
             const data = await res.json();
-            // 防御性编程：检查 choices 是否存在
-            if (!data.choices || data.choices.length === 0) {
-                // Gemini 安全过滤可能导致 choices 为空数组
-                console.error('[CharManager] [Translation] API 返回空 choices（可能被安全过滤）:', JSON.stringify(data).slice(0, 500));
-                throw new Error('翻译内容被 API 安全过滤拦截，请尝试：\n1. 使用防截断模式逐字段翻译\n2. 更换 API 模型\n3. 检查内容是否包含敏感词');
+            try {
+                return extractResponseText(data);
+            } catch (extractErr) {
+                console.error('[CharManager] [Translation] 响应提取失败:', JSON.stringify(data).slice(0, 500));
+                if (extractErr.message.includes('空 choices')) {
+                    throw new Error('翻译内容被 API 安全过滤拦截，请尝试：\n1. 使用防截断模式逐字段翻译\n2. 更换 API 模型\n3. 检查内容是否包含敏感词');
+                }
+                throw extractErr;
             }
-            if (!data.choices[0].message) {
-                console.error('[CharManager] [Translation] Invalid API response:', JSON.stringify(data).slice(0, 500));
-                throw new Error('API 返回数据格式异常：缺少 message 字段');
-            }
-            return data.choices[0].message.content;
         } catch (e) {
-            // 重新抛出错误，让上层处理
             throw e;
         } finally {
-            // 请求完成后（无论成功、失败或中断）清除 controller
             if (!externalSignal) {
                 this.abortController = null;
             }
@@ -470,125 +486,173 @@ export class TranslationService {
     }
 
     /**
-     * 流式调用 OpenAI API（带自动降级）
+     * 流式调用 OpenAI API（带自动降级，降级结果完整回灌 onChunk 防止丢译文）
      * @param {object[]} messages - 消息数组
      * @param {function} onChunk - chunk 回调 (content: string) => void
      * @param {AbortSignal} signal - 取消信号
      * @returns {Promise<string>}
      */
     async _callOpenAIStreaming(messages, onChunk, signal) {
-        const url = (this.settings.openaiBaseUrl || 'https://api.openai.com/v1').replace(/\/$/, '') + '/chat/completions';
+        const url = normalizeChatCompletionsUrl(this.settings.openaiBaseUrl);
         const apiKey = this.settings.openaiApiKey || '';
         const model = this.settings.openaiModel || 'gpt-3.5-turbo';
+        const fetchApi = getFetchApi();
 
-        const body = {
+        const headers = buildAuthHeaders(apiKey);
+        const body = buildChatCompletionBody({
             model,
             messages,
             temperature: 0.7,
-            stream: true,
-            safety_settings: [
-                { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-                { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-                { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-                { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' }
-            ]
+            stream: true
+        });
+
+        const fallbackToNonStreaming = async () => {
+            const text = await this._callOpenAI(messages, { signal });
+            if (text && onChunk) {
+                onChunk(text);
+            }
+            return text;
         };
 
+        let fullContent = '';
+
         try {
-            const res = await fetch(url, {
+            const res = await fetchApi(url, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${apiKey}`
-                },
+                headers,
                 body: JSON.stringify(body),
                 signal
             });
 
             if (!res.ok) {
-                // 降级到非流式
-                if (res.status === 400 || res.status === 501) {
-                    return await this._callOpenAI(messages);
+                // 流式不被支持或参数校验失败时降级到非流式（非流式内置参数精简兜底）
+                if (res.status === 400 || res.status === 405 || res.status === 422 || res.status === 501) {
+                    console.warn(`[CharManager] [Translation] 流式返回 HTTP ${res.status}，自动降级为非流式`);
+                    return await fallbackToNonStreaming();
                 }
                 const txt = await res.text();
                 throw new Error(`OpenAI API Error: ${res.status} - ${txt}`);
             }
 
-            // 检查响应类型
-            const contentType = res.headers.get('content-type') || '';
-            if (!contentType.includes('text/event-stream')) {
+            // 检查响应类型：若服务端忽略 stream:true 直接返回 JSON，完整提取并回灌 onChunk
+            const contentType = (res.headers.get('content-type') || '').toLowerCase();
+            if (!contentType.includes('text/event-stream') && (contentType.includes('application/json') || !res.body)) {
                 const json = await res.json();
-                return json.choices?.[0]?.message?.content || '';
+                const text = extractResponseText(json);
+                if (text && onChunk) {
+                    onChunk(text);
+                }
+                return text;
+            }
+
+            if (!res.body || typeof res.body.getReader !== 'function') {
+                return await fallbackToNonStreaming();
             }
 
             // 流式读取
             const reader = res.body.getReader();
             const decoder = new TextDecoder();
-            let fullContent = '';
             let buffer = '';
+            let streamDone = false;
 
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-
-                buffer += decoder.decode(value, { stream: true });
-                const { lines, remaining } = parseSSELines(buffer);
-                buffer = remaining;
-
+            const processLines = (lines) => {
                 for (const line of lines) {
                     const parsed = parseSSELine(line);
+                    if (parsed.type === 'done') {
+                        streamDone = true;
+                        break;
+                    }
                     if (parsed.type === 'data') {
-                        const content = extractSSEContent(parsed.content);
+                        const content = extractSSEContent(parsed.content, state.settings?.debugMode);
                         if (content) {
                             fullContent += content;
                             if (onChunk) onChunk(content);
                         }
                     }
                 }
+            };
+
+            while (!streamDone) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const { lines, remaining } = parseSSELines(buffer);
+                buffer = remaining;
+                processLines(lines);
+            }
+
+            // Flush 解码器残余字节与末尾不带换行符的最后一行 SSE
+            buffer += decoder.decode();
+            if (!streamDone && buffer.trim()) {
+                const { lines } = parseSSELines(buffer, true);
+                processLines(lines);
             }
 
             return fullContent;
 
         } catch (e) {
-            if (e.name === 'AbortError') throw e;
-            // 降级到非流式
-            console.warn('[Translation] 流式请求失败，降级:', e.message);
-            return await this._callOpenAI(messages);
+            if (e.name === 'AbortError' || signal?.aborted) throw e;
+            // 若尚未收到任何有效流内容，平滑降级到非流式；若中途失败且已拿到部分译文则直接抛错让上层感知
+            if (!fullContent) {
+                console.warn('[CharManager] [Translation] 流式请求失败，自动降级为非流式:', e.message);
+                return await fallbackToNonStreaming();
+            }
+            throw e;
         }
     }
 
     /**
-     * 调用酒馆原生 API (通过 /api/chat/completion 或类似接口，这里假设使用 proxy 或直接调用当前后端的 text generation)
-     * 注意：SillyTavern 的 API 比较复杂，通常插件会复用现有的连接。
-     * 这里为了简化，我们尝试使用 ST 的 generate_chat_completion 接口或者模拟前端发送消息。
-     * 但作为插件，最好的方式是复用 window.SillyTavern.getContext().generateText (如果有暴露)
-     * 或者调用 /api/generate (Text Completion) / /api/chat/completions (如果后端支持转发)
-     * 
-     * 由于 ST 插件环境限制，最稳妥的方式是调用 /api/chat/completions (如果连接的是 OAI) 
-     * 或者使用 ST 内部的 `generateQuiet` 方法 (如果暴露了)。
-     * 
-     * 暂时实现为一个通用的 fetch wrapper，尝试调用 ST 的主要生成端点。
-     * 如果 ST 连接的是 text completion 模型，prompt 格式需要调整。
-     * 为了兼容性，我们假设用户在“翻译设置”里配置了专门的 OpenAI 兼容端点是首选。
-     * 
-     * 如果必须用“当前酒馆模型”，我们需要 access `SillyTavern.getContext().generateText`.
+     * 调用酒馆原生 API（优先使用新版 SillyTavern 的 generateRaw / generateQuietPrompt）
      */
     async _callTavernAPI(messages, options = {}) {
-        // 尝试获取 ST 上下文中的生成函数
         const ctx = getSTContext();
         const externalSignal = options.signal || null;
-        
-        // 方案 A: 如果是新版 ST，可能暴露了 LLM 交互接口
-        // 方案 B: 使用 /api/generate 并手动格式化 prompt (复杂)
-        // 方案 C: 强制要求用户配置 OpenAI 兼容端点 (最稳妥)
-        
-        // 这里暂时实现为调用 /api/chat/completions (假设 ST 后端转发或本地服务支持)
-        // 许多 ST 用户使用 OAI 插件或兼容接口。
-        
-        // 如果 ctx.generateText 存在 (这通常是 text completion)
-        // 注意：外部取消场景不能走 generateText，因为该接口没有 AbortSignal 入参，无法保证后台请求被断开。
+
+        if (externalSignal?.aborted) {
+            throw new DOMException('API request aborted', 'AbortError');
+        }
+
+        const systemParts = [];
+        const userParts = [];
+        for (const m of messages) {
+            if (m.role === 'system') systemParts.push(m.content);
+            else userParts.push(m.content);
+        }
+        const systemPrompt = systemParts.join('\n\n');
+        const userPrompt = userParts.join('\n\n');
+
+        // 1. 新版 SillyTavern 官方静默原生接口：ctx.generateRaw
+        if (ctx && typeof ctx.generateRaw === 'function') {
+            try {
+                const out = await ctx.generateRaw({
+                    prompt: userPrompt,
+                    systemPrompt: systemPrompt || undefined,
+                    quietToLoud: false
+                });
+                if (typeof out === 'string' && out.trim()) return out;
+            } catch (e) {
+                console.warn('[CharManager] [Translation] ctx.generateRaw 调用失败，尝试降级:', e.message);
+            }
+        }
+
+        // 2. SillyTavern 静默提示词接口：ctx.generateQuietPrompt
+        if (ctx && typeof ctx.generateQuietPrompt === 'function') {
+            try {
+                const combinedPrompt = systemPrompt ? `${systemPrompt}\n\n${userPrompt}` : userPrompt;
+                const out = await ctx.generateQuietPrompt({
+                    quietPrompt: combinedPrompt,
+                    skipWIAN: true,
+                    quietToLoud: false
+                });
+                if (typeof out === 'string' && out.trim()) return out;
+            } catch (e) {
+                console.warn('[CharManager] [Translation] ctx.generateQuietPrompt 调用失败，尝试降级:', e.message);
+            }
+        }
+
+        // 3. 兼容旧版 ctx.generateText
         if (!externalSignal && ctx && typeof ctx.generateText === 'function') {
-            // 需要将 messages 转换为 string prompt
             let prompt = '';
             for (const m of messages) {
                 prompt += `${m.role.toUpperCase()}: ${m.content}\n`;
@@ -597,17 +661,12 @@ export class TranslationService {
             return await ctx.generateText(prompt);
         }
 
-        // Fallback: 尝试调用 extension API 或提示用户配置 OpenAI
-        // 实际开发中，酒馆原生协议比较难以在插件中完美复用，除非 hack 内部 API。
-        // 为了稳定性，建议 UI 上引导用户填写 "API URL" 和 "Key"。
-        // 但为了满足需求 "酒馆原生协议"，我们尝试使用 document.querySelector 发送隐藏消息? 不，太脏了。
-        
-        // 尝试调用 /api/v1/chat/completions (如果是 text-generation-webui 等后端)
-        try {
-            return await this._callOpenAI(messages, options); // 尝试复用，用户可能配置了本地地址
-        } catch (e) {
-            throw new Error('无法调用酒馆原生 API，请在设置中配置 OpenAI 兼容服务信息。');
+        // 4. 若用户同时配了 OpenAI 端点，最后回退到 OpenAI 兼容通道
+        if (this.settings.openaiBaseUrl && hasValidApiKey(this.settings.openaiBaseUrl, this.settings.openaiApiKey)) {
+            return await this._callOpenAI(messages, options);
         }
+
+        throw new Error('当前酒馆环境未暴露可用的原生生成接口，请在设置中切换到「OpenAI 兼容渠道」并配置接口地址。');
     }
 
     /**
@@ -634,13 +693,13 @@ export class TranslationService {
             throw new DOMException('API request aborted', 'AbortError');
         }
 
-        // API 配置验证
+        // API 配置验证（本地端点如 Ollama / LM Studio 允许空 API Key）
         if (this.settings.translationApi === 'openai') {
-            if (!this.settings.openaiApiKey || !this.settings.openaiApiKey.trim()) {
-                throw new Error('未配置 API Key，请在设置中配置 OpenAI 渠道');
-            }
             if (!this.settings.openaiBaseUrl || !this.settings.openaiBaseUrl.trim()) {
                 throw new Error('未配置 API Base URL，请在设置中配置 OpenAI 渠道');
+            }
+            if (!hasValidApiKey(this.settings.openaiBaseUrl, this.settings.openaiApiKey)) {
+                throw new Error('未配置 API Key，请在设置中配置 OpenAI 渠道（本地端点可留空）');
             }
         }
         

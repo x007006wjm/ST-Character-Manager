@@ -1,12 +1,45 @@
 /* ============================================================
- * Obsidian Studio — Consolidated Responsive & Touch Adaptations
+ * Obsidian Studio — Consolidated Responsive & Android Touch Adaptations
+ * Preserves original mobile layout habits while fixing Android touch UX
  * ============================================================ */
+
+/* Android / Mobile global touch comfort & scroll containment */
+#charManagerModal,
+.cm-detail-overlay,
+.cm-tag-editor-overlay,
+.cm-gallery-overlay,
+.cm-gallery-lightbox,
+.cm-cropper-overlay,
+.cm-float-ball {
+    -webkit-tap-highlight-color: transparent;
+}
+
+.cm-body,
+.cm-sidebar,
+.cm-detail-body,
+.cm-tag-editor-body,
+.cm-gallery-grid,
+.cm-trans-body,
+.cm-trans-glossary-body,
+.cm-alt-list {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
 
 /* Touch devices always reveal card actions cleanly */
 @media (hover: none) {
     .cm-card-actions {
         opacity: 1;
         transform: translateY(0);
+    }
+
+    /* 触屏端禁用纯 hover 触发，改为 JS 点击切换 .cm-trans-dropdown-active，防止误触黏连 */
+    .cm-trans-dropdown:hover .cm-trans-dropdown-menu {
+        display: none;
+    }
+
+    .cm-trans-dropdown.cm-trans-dropdown-active .cm-trans-dropdown-menu {
+        display: block;
     }
 }
 
@@ -26,6 +59,11 @@
 
     .cm-header-actions {
         gap: 4px;
+    }
+
+    /* 保护窄屏侧边栏最大宽度，既保留原项目触摸拖拽调宽，又避免挤爆右侧立绘 */
+    .cm-sidebar {
+        max-width: 70vw;
     }
 
     /* Progress toast above mobile nav bar */
@@ -133,6 +171,7 @@
     .cm-lorebook-modal {
         width: 98vw !important;
         height: 92vh !important;
+        height: 92dvh !important;
     }
 
     /* Full-bleed Translation Workbench */
@@ -160,11 +199,22 @@
         gap: 6px;
     }
 
+    /* 关键修复：允许换行且不设 overflow-x: auto，彻底避免安卓上裁切导出/进度下拉菜单 */
     .cm-trans-actions {
         width: 100%;
-        overflow-x: auto;
-        flex-wrap: nowrap;
-        padding-bottom: 4px;
+        flex-wrap: wrap;
+        overflow: visible;
+        gap: 6px;
+        padding-bottom: 2px;
+    }
+
+    .cm-trans-dropdown-menu {
+        min-width: 176px;
+    }
+
+    .cm-trans-dropdown-item {
+        min-height: 38px;
+        font-size: 13px;
     }
 
     .cm-trans-row {
@@ -178,14 +228,11 @@
 
     .cm-trans-body {
         padding: 10px;
+        padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     }
 
     .cm-trans-item {
         padding: 10px;
-    }
-
-    .cm-trans-dropdown-menu {
-        min-width: 160px;
     }
 
     .cm-trans-char-name {
@@ -207,7 +254,7 @@
         gap: 2px;
         flex-wrap: wrap;
         justify-content: flex-end;
-        max-width: 148px;
+        max-width: 152px;
     }
 
     .cm-detail .cm-header-actions {
@@ -217,8 +264,8 @@
     }
 
     .cm-header-btn {
-        width: 32px;
-        height: 32px;
+        width: 34px;
+        height: 34px;
         padding: 0;
         font-size: 14px;
     }
@@ -249,7 +296,7 @@
     }
 
     .cm-body {
-        padding: 10px 10px 24px;
+        padding: 10px 10px calc(24px + env(safe-area-inset-bottom, 0px));
     }
 
     .cm-grid {
@@ -270,6 +317,25 @@
         height: auto;
     }
 
+    /* 紧凑外边距让安卓小屏弹窗拥有更大内容区，同时适配软键盘弹出时的 dvh 变化 */
+    .cm-tag-editor-overlay,
+    .cm-gallery-overlay,
+    .cm-cropper-overlay {
+        padding: 10px;
+        padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .cm-tag-editor,
+    .cm-gallery-container,
+    .cm-cropper-container {
+        max-height: 92dvh;
+        border-radius: var(--cm-radius-lg);
+    }
+
+    .cm-tag-editor-body {
+        padding: 14px;
+    }
+
     .cm-progress-overlay {
         right: 10px;
         left: 10px;
@@ -282,6 +348,34 @@
     .cm-progress-box {
         width: 100%;
         max-width: none;
+    }
+}
+
+/* Narrow Android Portrait (<= 540px) — 防止设置项右侧输入/下拉框被挤压 */
+@media (max-width: 540px) {
+    .cm-setting-item {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 10px 0;
+    }
+
+    .cm-setting-label {
+        max-width: 100%;
+    }
+
+    /* 开关类设置项保持左右同行，单手点按更直观 */
+    .cm-setting-item:has(> .cm-switch) {
+        flex-direction: row;
+        align-items: center;
+    }
+
+    .cm-setting-item:has(> .cm-switch) .cm-setting-label {
+        max-width: calc(100% - 56px);
+    }
+
+    .cm-settings-group {
+        padding: 14px;
     }
 }
 
@@ -311,13 +405,10 @@
         white-space: nowrap;
     }
 
-    .cm-trans-actions {
-        gap: 4px;
-    }
-
     .cm-trans-btn {
-        font-size: 11px;
-        padding: 4px 8px;
+        font-size: 11.5px;
+        padding: 5px 9px;
+        min-height: 32px;
     }
 }
 

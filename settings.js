@@ -5,6 +5,8 @@ import { syncAllTags, createTag } from './data.js';
 import { clearAllCache } from './db.js';
 import { galleryCountCache } from './gallery.js';
 import { FIXED_TRANSLATION_REQUIREMENTS } from './translation/translation-service.js';
+import { getFetchApi } from './api.js';
+import { normalizeModelsUrl, hasValidApiKey, buildAuthHeaders, extractModelsList, isLocalEndpoint } from './utils/llm-api.js';
 import manifest from './manifest.json' with { type: 'json' };
 
 /**
@@ -1779,11 +1781,12 @@ function bindFetchModelsButton(ov, notify) {
         const statusEl = ov.querySelector('#cmSetModelStatusMain');
         const modelSelEl = ov.querySelector('#cmSetOpenaiModelMain');
         
-        const baseUrl = (urlInputEl?.value || 'https://api.openai.com/v1').replace(/\/$/, '');
-        const apiKey = keyInputEl?.value || '';
+        const rawBaseUrl = (urlInputEl?.value || 'https://api.openai.com/v1').trim();
+        const modelsUrl = normalizeModelsUrl(rawBaseUrl);
+        const apiKey = (keyInputEl?.value || '').trim();
 
-        if (!apiKey) {
-            if (statusEl) statusEl.innerHTML = '<span style="color:#ef4444">❌ 请先填写 API Key</span>';
+        if (!hasValidApiKey(rawBaseUrl, apiKey)) {
+            if (statusEl) statusEl.innerHTML = '<span style="color:var(--cm-danger, #ef4444)">❌ 请先填写 API Key（本地端点可留空）</span>';
             return;
         }
 
@@ -1792,24 +1795,22 @@ function bindFetchModelsButton(ov, notify) {
         if (statusEl) statusEl.textContent = '正在获取模型列表...';
 
         try {
-            // 安全检查：非 HTTPS 连接时警告
-            if (baseUrl.startsWith('http://') && !baseUrl.includes('localhost') && !baseUrl.includes('127.0.0.1')) {
+            // 安全检查：非 HTTPS 远程连接时警告
+            if (rawBaseUrl.startsWith('http://') && !isLocalEndpoint(rawBaseUrl)) {
                 console.warn('[CharManager] [Settings] 警告：使用非 HTTPS 连接，API Key 可能不安全');
-                if (statusEl) statusEl.innerHTML = '<span style="color:#f59e0b">⚠️ 警告：非 HTTPS 连接，API Key 可能不安全</span>';
+                if (statusEl) statusEl.innerHTML = '<span style="color:var(--cm-warning, #f59e0b)">⚠️ 警告：非 HTTPS 连接，API Key 可能不安全</span>';
             }
             
-            const res = await fetch(baseUrl + '/models', {
-                headers: { 'Authorization': 'Bearer ' + apiKey }
+            const fetchApi = getFetchApi();
+            const res = await fetchApi(modelsUrl, {
+                headers: buildAuthHeaders(apiKey, false)
             });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const data = await res.json();
-            
-            let models = [];
-            if (data.data && Array.isArray(data.data)) {
-                models = data.data.map(m => m.id).sort();
-            } else if (Array.isArray(data)) {
-                models = data.map(m => m.id || m).sort();
+            if (!res.ok) {
+                const errTxt = await res.text().catch(() => '');
+                throw new Error(`HTTP ${res.status}${errTxt ? ' - ' + errTxt.slice(0, 120) : ''}`);
             }
+            const data = await res.json();
+            const models = extractModelsList(data);
 
             if (models.length === 0) throw new Error('未获取到模型列表');
 

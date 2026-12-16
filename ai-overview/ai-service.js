@@ -4,6 +4,13 @@
  */
 import { state } from '../state.js';
 import { getFetchApi } from '../api.js';
+import {
+    normalizeChatCompletionsUrl,
+    hasValidApiKey,
+    buildAuthHeaders,
+    buildChatCompletionBody,
+    extractResponseText
+} from '../utils/llm-api.js';
 import { buildOverviewPrompt, buildBatchOverviewPrompt } from './prompt-builder.js';
 import { parseOverviewResult, parseBatchOverviewResult, processOverviewResult } from './result-parser.js';
 import { parseSSELines, parseSSELine, extractSSEContent, StreamingParserState, parseStreamingOverviewChunk } from '../utils/streaming-parser.js';
@@ -79,12 +86,12 @@ export function extractCharacterData(char) {
 export async function generateAIOverview(character, forceGenerateTags = false, forceGenerateSummary = false, generateMode = 'both') {
     const config = getAIConfig();
     
-    if (!config.apiKey || !config.apiKey.trim()) {
-        throw new Error('未配置 AI API Key，请在设置中配置 OpenAI 渠道');
-    }
-    
     if (!config.baseUrl || !config.baseUrl.trim()) {
         throw new Error('未配置 AI API Base URL，请在设置中配置 OpenAI 渠道');
+    }
+    
+    if (!hasValidApiKey(config.baseUrl, config.apiKey)) {
+        throw new Error('未配置 AI API Key，请在设置中配置 OpenAI 渠道（本地端点可留空）');
     }
     
     // 实际是否有标签
@@ -117,12 +124,12 @@ export async function generateAIOverview(character, forceGenerateTags = false, f
 export async function generateBatchOverview(characters, tokenLimit, onProgress, forceGenerateTags = false, forceGenerateSummary = false, shouldCancel = null, generateMode = 'both') {
     const config = getAIConfig();
     
-    if (!config.apiKey || !config.apiKey.trim()) {
-        throw new Error('未配置 AI API Key，请在设置中配置 OpenAI 渠道');
-    }
-    
     if (!config.baseUrl || !config.baseUrl.trim()) {
         throw new Error('未配置 AI API Base URL，请在设置中配置 OpenAI 渠道');
+    }
+    
+    if (!hasValidApiKey(config.baseUrl, config.apiKey)) {
+        throw new Error('未配置 AI API Key，请在设置中配置 OpenAI 渠道（本地端点可留空）');
     }
     
     const results = [];
@@ -408,44 +415,43 @@ export function getAIConfig() {
  * @returns {Promise<string>}
  */
 async function callOpenAI(config, prompt, maxTokens = 2048) {
-    const url = config.baseUrl.replace(/\/$/, '') + '/chat/completions';
-    
-    const body = {
+    const url = normalizeChatCompletionsUrl(config.baseUrl);
+    const messages = [
+        { role: 'system', content: AI_OVERVIEW_SYSTEM_PROMPT },
+        { role: 'user', content: prompt }
+    ];
+    const body = buildChatCompletionBody({
         model: config.model,
-        messages: [
-            {
-                role: 'system',
-                content: AI_OVERVIEW_SYSTEM_PROMPT
-            },
-            { role: 'user', content: prompt }
-        ],
+        messages,
         temperature: 1.0,
-        max_tokens: maxTokens
-    };
-
-    // 仅在 Gemini 模型上附加 safety_settings，避免其它服务网关在 unmarshal 阶段报错
-    if (/gemini/i.test(config.model || '')) {
-        body.safety_settings = [
-            { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' }
-        ];
-    }
+        maxTokens,
+        stream: false
+    });
+    const headers = buildAuthHeaders(config.apiKey);
     
     if (state.settings.debugMode) {
         console.log('[CharManager] [AI Overview] Request:', JSON.stringify(body, null, 2));
     }
     
     const fetchApi = getFetchApi();
-    const res = await fetchApi(url, {
+    let res = await fetchApi(url, {
         method: 'POST',
-        headers: {
-            'Authorization': `Bearer ${config.apiKey}`,
-            'Content-Type': 'application/json'
-        },
+        headers,
         body: JSON.stringify(body)
     });
+
+    if (res.status === 400) {
+        const errTxt = await res.text();
+        if (/temperature|safety_settings|max_tokens|max_completion_tokens|unknown|unmarshal|unsupported/i.test(errTxt)) {
+            res = await fetchApi(url, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ model: config.model, messages })
+            });
+        } else {
+            throw new Error(`AI API 请求失败 (${res.status}): ${errTxt.slice(0, 200)}`);
+        }
+    }
     
     if (!res.ok) {
         const errorText = await res.text();
@@ -453,7 +459,7 @@ async function callOpenAI(config, prompt, maxTokens = 2048) {
     }
     
     const json = await res.json();
-    const content = json.choices?.[0]?.message?.content || '';
+    const content = extractResponseText(json);
     
     // 输出 Token 使用情况（仅在 debugMode 下）
     if (state.settings.debugMode && json.usage) {
@@ -474,31 +480,19 @@ async function callOpenAI(config, prompt, maxTokens = 2048) {
  * @returns {Promise<string>} - 完整响应文本
  */
 async function callOpenAIStreaming(config, prompt, onChunk, maxTokens = 4096, signal = null) {
-    const url = config.baseUrl.replace(/\/$/, '') + '/chat/completions';
-    
-    const body = {
+    const url = normalizeChatCompletionsUrl(config.baseUrl);
+    const messages = [
+        { role: 'system', content: AI_OVERVIEW_SYSTEM_PROMPT },
+        { role: 'user', content: prompt }
+    ];
+    const body = buildChatCompletionBody({
         model: config.model,
-        messages: [
-            {
-                role: 'system',
-                content: AI_OVERVIEW_SYSTEM_PROMPT
-            },
-            { role: 'user', content: prompt }
-        ],
+        messages,
         temperature: 1.0,
-        max_tokens: maxTokens,
+        maxTokens,
         stream: true
-    };
-
-    // 仅在 Gemini 模型上附加 safety_settings，避免其它服务网关在 unmarshal 阶段报错
-    if (/gemini/i.test(config.model || '')) {
-        body.safety_settings = [
-            { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' }
-        ];
-    }
+    });
+    const headers = buildAuthHeaders(config.apiKey);
     
     // 输出请求日志（仅在 debugMode 下）
     if (state.settings.debugMode) {
@@ -509,17 +503,14 @@ async function callOpenAIStreaming(config, prompt, onChunk, maxTokens = 4096, si
         const fetchApi = getFetchApi();
         const res = await fetchApi(url, {
             method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${config.apiKey}`,
-                'Content-Type': 'application/json'
-            },
+            headers,
             body: JSON.stringify(body),
             signal
         });
         
         if (!res.ok) {
             // 如果流式请求失败，尝试降级到非流式
-            if (res.status === 400 || res.status === 501) {
+            if (res.status === 400 || res.status === 405 || res.status === 422 || res.status === 501) {
                 console.log('[CharManager] 流式请求不支持，降级到非流式模式');
                 return await callOpenAI(config, prompt, maxTokens);
             }
@@ -528,14 +519,13 @@ async function callOpenAIStreaming(config, prompt, onChunk, maxTokens = 4096, si
         }
         
         // 检查是否为流式响应
-        const contentType = res.headers.get('content-type') || '';
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
         console.log('[CharManager] [AI Overview] Response Content-Type:', contentType);
         
-        if (!contentType.includes('text/event-stream')) {
-            // 非流式响应，直接解析 JSON
+        if (!contentType.includes('text/event-stream') && (contentType.includes('application/json') || !res.body)) {
             console.log('[CharManager] [AI Overview] 检测到非流式响应，自动降级到非流式模式');
             const json = await res.json();
-            return json.choices?.[0]?.message?.content || '';
+            return extractResponseText(json);
         }
         
         console.log('[CharManager] [AI Overview] 检测到流式响应，开始流式解析');
@@ -546,12 +536,10 @@ async function callOpenAIStreaming(config, prompt, onChunk, maxTokens = 4096, si
             reader = res.body.getReader();
         } catch (readerError) {
             console.warn('[CharManager] [AI Overview] 无法获取 ReadableStream reader，降级到非流式:', readerError.message);
-            // 读取整个响应作为文本
             const text = await res.text();
-            // 尝试解析为 JSON
             try {
                 const json = JSON.parse(text);
-                return json.choices?.[0]?.message?.content || text;
+                return extractResponseText(json);
             } catch {
                 return text;
             }
@@ -559,27 +547,39 @@ async function callOpenAIStreaming(config, prompt, onChunk, maxTokens = 4096, si
         const decoder = new TextDecoder();
         let fullContent = '';
         let buffer = '';
+        let streamDone = false;
+
+        const processLines = async (lines) => {
+            for (const line of lines) {
+                const parsed = parseSSELine(line);
+                if (parsed.type === 'data') {
+                    const content = extractSSEContent(parsed.content, state.settings.debugMode);
+                    if (content) {
+                        fullContent += content;
+                        if (onChunk) await onChunk(content);
+                    }
+                } else if (parsed.type === 'done') {
+                    streamDone = true;
+                    break;
+                }
+            }
+        };
         
-        while (true) {
+        while (!streamDone) {
             const { done, value } = await reader.read();
             if (done) break;
             
             buffer += decoder.decode(value, { stream: true });
             const { lines, remaining } = parseSSELines(buffer);
             buffer = remaining;
-            
-            for (const line of lines) {
-                const parsed = parseSSELine(line);
-                if (parsed.type === 'data') {
-                    const content = extractSSEContent(parsed.content);
-                    if (content) {
-                        fullContent += content;
-                        if (onChunk) await onChunk(content);
-                    }
-                } else if (parsed.type === 'done') {
-                    break;
-                }
-            }
+            await processLines(lines);
+        }
+
+        // Flush 解码器残余字节与最后一行 SSE
+        buffer += decoder.decode();
+        if (!streamDone && buffer.trim()) {
+            const { lines } = parseSSELines(buffer, true);
+            await processLines(lines);
         }
         
         // 输出响应日志（仅在 debugMode 下）

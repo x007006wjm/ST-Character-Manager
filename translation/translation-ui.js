@@ -673,6 +673,38 @@ function bindAllEvents(ov) {
         };
     }
 
+    // === 移动端/触屏友好的下拉菜单点击切换 ===
+    const closeAllTransDropdowns = () => {
+        ov.querySelectorAll('.cm-trans-dropdown.cm-trans-dropdown-active').forEach(dd => {
+            dd.classList.remove('cm-trans-dropdown-active');
+        });
+    };
+
+    ov.querySelectorAll('.cm-trans-dropdown').forEach(dropdown => {
+        const trigger = dropdown.querySelector(':scope > .cm-trans-btn');
+        if (trigger) {
+            trigger.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const isActive = dropdown.classList.contains('cm-trans-dropdown-active');
+                closeAllTransDropdowns();
+                if (!isActive) {
+                    dropdown.classList.add('cm-trans-dropdown-active');
+                }
+            });
+        }
+        dropdown.querySelectorAll('.cm-trans-dropdown-item').forEach(item => {
+            item.addEventListener('click', () => {
+                closeAllTransDropdowns();
+            });
+        });
+    });
+
+    ov.addEventListener('click', (e) => {
+        if (!e.target.closest('.cm-trans-dropdown')) {
+            closeAllTransDropdowns();
+        }
+    });
+
     // === 进度下拉菜单 ===
     const exportProgressBtn = ov.querySelector('#cmTransExportProgress');
     if (exportProgressBtn) {
