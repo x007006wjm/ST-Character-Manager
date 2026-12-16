@@ -3,11 +3,10 @@
  * 复用翻译模块的 OpenAI 配置，为角色卡生成概览和标签
  */
 import { state } from '../state.js';
-import { parentWin } from '../context.js';
+import { getFetchApi } from '../api.js';
 import { buildOverviewPrompt, buildBatchOverviewPrompt } from './prompt-builder.js';
 import { parseOverviewResult, parseBatchOverviewResult, processOverviewResult } from './result-parser.js';
 import { parseSSELines, parseSSELine, extractSSEContent, StreamingParserState, parseStreamingOverviewChunk } from '../utils/streaming-parser.js';
-import { saveCharacterData } from '../data.js';
 import { checkCharHasTags, getCharacterFileName } from '../utils.js';
 import { getCmManager } from '../st-tags.js';
 
@@ -191,7 +190,7 @@ export async function generateBatchOverview(characters, tokenLimit, onProgress, 
                     for (const obj of completeObjects) {
                         const char = characterMap.get(obj.fileName);
                         if (char) {
-                            const result = await processOverviewResult(obj, char, forceGenerateTags, generateMode);
+                            const result = await processOverviewResult(obj, char, forceGenerateTags, generateMode, forceGenerateSummary);
                             if (result.success) {
                                 success++;
                                 batchSuccess++;
@@ -278,13 +277,34 @@ export async function generateBatchOverview(characters, tokenLimit, onProgress, 
             for (const obj of finalObjects) {
                 const char = characterMap.get(obj.fileName);
                 if (char) {
-                    const result = await processOverviewResult(obj, char, forceGenerateTags, generateMode);
+                    const result = await processOverviewResult(obj, char, forceGenerateTags, generateMode, forceGenerateSummary);
                     if (result.success) {
                         success++;
                         batchSuccess++;
+                        if (onProgress) {
+                            onProgress({
+                                type: 'char_success',
+                                batchIndex,
+                                totalBatches,
+                                charIndex: batch.indexOf(char) + 1,
+                                charCount: batch.length,
+                                charName: result.charName
+                            });
+                        }
                     } else {
                         errors++;
                         batchErrors++;
+                        if (onProgress) {
+                            onProgress({
+                                type: 'char_error',
+                                batchIndex,
+                                totalBatches,
+                                charIndex: batch.indexOf(char) + 1,
+                                charCount: batch.length,
+                                charName: result.charName,
+                                error: result.error
+                            });
+                        }
                     }
                     results.push(result);
                 }
@@ -417,7 +437,7 @@ async function callOpenAI(config, prompt, maxTokens = 2048) {
         console.log('[CharManager] [AI Overview] Request:', JSON.stringify(body, null, 2));
     }
     
-    const fetchApi = parentWin?.fetch || window.fetch;
+    const fetchApi = getFetchApi();
     const res = await fetchApi(url, {
         method: 'POST',
         headers: {
@@ -486,7 +506,7 @@ async function callOpenAIStreaming(config, prompt, onChunk, maxTokens = 4096, si
     }
     
     try {
-        const fetchApi = parentWin?.fetch || window.fetch;
+        const fetchApi = getFetchApi();
         const res = await fetchApi(url, {
             method: 'POST',
             headers: {

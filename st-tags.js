@@ -320,18 +320,8 @@ function clearCharTags(avatar) {
         delete state.tagMap[avatar];
     }
     
-    // 只同步插件私有标签记忆，不改酒馆原生 tags/data.tags。
-    const char = state.characters.find(c => c.fileName === avatar || c.avatar === avatar);
-    if (char) {
-        if (!char.data) char.data = {};
-        if (!char.data.extensions) char.data.extensions = {};
-        if (!char.data.extensions.cm_manager) char.data.extensions.cm_manager = {};
-        char.data.extensions.cm_manager.tags = [];
-
-        if (!char.extensions) char.extensions = char.data.extensions;
-        if (!char.extensions.cm_manager) char.extensions.cm_manager = char.data.extensions.cm_manager;
-        char.extensions.cm_manager.tags = [];
-    }
+    // 统一同步 state / parentWin / ctx 内存中的插件私有标签记忆，不改酒馆原生 tags/data.tags。
+    syncCmManagerTagsToSTMemory(avatar, []);
 }
 
 /**
@@ -1510,17 +1500,17 @@ export async function batchWriteTagsToCards(writes, onProgress) {
             } else {
                 results.success++;
                 
-                // 更新内存中的 tags 字段
-                const stateChar = state.characters.find(c => c.fileName === fileName);
-                if (stateChar) {
-                    if (needsSync) {
+                // 统一同步内存中的 cm_manager.tags（state / parentWin / ctx）
+                syncCmManagerTagsToSTMemory(fileName, cmTags);
+
+                // 仅在开启原生标签同步时，更新内存中的原生 tags / data.tags 字段
+                if (needsSync) {
+                    const stateChar = state.characters.find(c => c.fileName === fileName || c.avatar === fileName);
+                    if (stateChar) {
                         stateChar.tags = cmTags;
-                    }
-                    if (stateChar.data) {
-                        stateChar.data.tags = cmTags;
-                    }
-                    if (stateChar.data?.extensions?.cm_manager) {
-                        stateChar.data.extensions.cm_manager.tags = cmTags;
+                        if (stateChar.data) {
+                            stateChar.data.tags = cmTags;
+                        }
                     }
                 }
                 

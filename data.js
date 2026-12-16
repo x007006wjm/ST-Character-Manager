@@ -270,7 +270,7 @@ async function saveCmManagerTagsToCard(fileName, tagNames) {
  * @param {string[]} [tagNames] - 标签名称数组 (可选)
  * @param {string} [summary] - AI生成概览 (可选)
  */
-export function syncCmManagerToSTMemory(fileName, { tags, summary } = {}) {
+export function syncCmManagerToSTMemory(fileName, { tags = undefined, summary = undefined } = {}) {
     if (tags === undefined && summary === undefined) return;
 
     const applyToChar = (char) => {
@@ -288,14 +288,14 @@ export function syncCmManagerToSTMemory(fileName, { tags, summary } = {}) {
     applyToChar(stateChar);
     
     // 更新 parentWin.characters 中的角色对象
-    if (parentWin.characters && Array.isArray(parentWin.characters)) {
+    if (parentWin && Array.isArray(parentWin.characters)) {
         const stChar = parentWin.characters.find(c => c.avatar === fileName);
         applyToChar(stChar);
     }
     
     // 更新 ctx.characters 中的角色对象
     const ctx = getSTContext();
-    if (ctx && ctx.characters) {
+    if (ctx && Array.isArray(ctx.characters)) {
         const ctxChar = ctx.characters.find(c => c.avatar === fileName);
         applyToChar(ctxChar);
     }
@@ -2014,16 +2014,17 @@ export async function applyTagsByNames(fileName, tagNames, options = {}) {
     // 结果统计
     const result = { added: 0, removed: 0, created: 0, finalTagNames: [] };
     
-    // 1. 规范化标签名（去重、去空、trim）
-    const normalizedNames = [...new Set(
-        tagNames
-            .map(t => String(t).trim())
-            .filter(t => t && t.length > 0)
-    )];
-    
-    if (normalizedNames.length === 0 && !replace) {
-        // 无标签且非替换模式，直接返回
-        return result;
+    // 1. 规范化标签名（大小写不敏感去重、去空、trim）
+    const seenLower = new Set();
+    const normalizedNames = [];
+    for (const raw of (Array.isArray(tagNames) ? tagNames : [])) {
+        const trimmed = String(raw).trim();
+        if (!trimmed) continue;
+        const lower = trimmed.toLowerCase();
+        if (!seenLower.has(lower)) {
+            seenLower.add(lower);
+            normalizedNames.push(trimmed);
+        }
     }
     
     // 2. 获取当前角色的标签 ID 列表
@@ -2032,8 +2033,14 @@ export async function applyTagsByNames(fileName, tagNames, options = {}) {
         .map(id => state.tags.find(t => t.id === id)?.name)
         .filter(Boolean);
     
-    // 3. 计算目标标签 ID（名称 -> ID，不存在则创建）
-    const targetTagIds = [];
+    if (normalizedNames.length === 0 && !replace) {
+        // 无标签且非替换模式，保留现有标签名直接返回
+        result.finalTagNames = currentTagNames;
+        return result;
+    }
+    
+    // 3. 计算目标标签 ID（名称 -> ID，不存在则创建，且保证 ID 去重）
+    const targetTagIdSet = new Set();
     for (const name of normalizedNames) {
         let tag = state.tags.find(t => t.name.toLowerCase() === name.toLowerCase());
         if (!tag) {
@@ -2047,9 +2054,10 @@ export async function applyTagsByNames(fileName, tagNames, options = {}) {
             }
         }
         if (tag) {
-            targetTagIds.push(tag.id);
+            targetTagIdSet.add(tag.id);
         }
     }
+    const targetTagIds = [...targetTagIdSet];
     
     // 4. 计算差异
     const toAdd = targetTagIds.filter(id => !currentTagIds.includes(id));
@@ -2098,7 +2106,7 @@ export async function applyTagsByNames(fileName, tagNames, options = {}) {
  * @param {string[]} [payload.tagNames] 最终应当生效的 cm_manager.tags 名称列表（undefined 则不写）
  * @returns {Promise<boolean>}
  */
-export async function applyAIOverviewToCard(fileName, { summary, tagNames } = {}) {
+export async function applyAIOverviewToCard(fileName, { summary = undefined, tagNames = undefined } = {}) {
     if (summary === undefined && tagNames === undefined) return true;
 
     const cmObj = {};

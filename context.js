@@ -16,9 +16,9 @@ export function getSTContext() {
 }
 
 export function getSTCharacters() {
-    if (parentWin.characters && Array.isArray(parentWin.characters)) return parentWin.characters;
+    if (parentWin && Array.isArray(parentWin.characters)) return parentWin.characters;
     const ctx = getSTContext();
-    if (ctx && ctx.characters) return ctx.characters;
+    if (ctx && Array.isArray(ctx.characters)) return ctx.characters;
     return [];
 }
 

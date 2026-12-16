@@ -2,9 +2,8 @@
  * AI 响应解析器
  * 解析 AI 返回的 JSON 结果并保存到角色卡
  */
-import { saveCharacterData, applyAIOverviewToCard, applyTagsByNames, getCharTags, createTag, saveTags } from '../data.js';
+import { applyAIOverviewToCard, applyTagsByNames } from '../data.js';
 import { sanitizeTags, checkCharHasTags, getCharacterFileName } from '../utils.js';
-import { state } from '../state.js';
 import { getCmManager } from '../st-tags.js';
 import { parseStreamingOverviewChunk, StreamingParserState } from '../utils/streaming-parser.js';
 
@@ -79,14 +78,10 @@ export async function parseOverviewResult(aiResponse, character, hasTags, genera
     const persistPayload = {};
 
     // 1. summary
-    let finalSummary;
     if (generateMode !== 'tags' && result.summary) {
         const cm = getCmManager(character);
         if (forceGenerateSummary || !cm.summary) {
-            finalSummary = result.summary;
-            persistPayload.summary = finalSummary;
-            // 同步内存缓存
-            cm.summary = finalSummary;
+            persistPayload.summary = result.summary;
         }
     }
 
@@ -95,20 +90,28 @@ export async function parseOverviewResult(aiResponse, character, hasTags, genera
     let appliedTagNames = [];
     if (shouldApplyTags) {
         const sanitizedTags = sanitizeTags(result.tags);
-        const applyResult = await applyTagsByNames(fileName, sanitizedTags, { 
-            replace: forceGenerateTags,
-            skipSaveToFile: true
-        });
-        appliedTagNames = applyResult.finalTagNames;
-        persistPayload.tagNames = appliedTagNames;
+        if (sanitizedTags.length > 0) {
+            const applyResult = await applyTagsByNames(fileName, sanitizedTags, { 
+                replace: forceGenerateTags,
+                skipSaveToFile: true
+            });
+            appliedTagNames = applyResult.finalTagNames;
+            persistPayload.tagNames = appliedTagNames;
+        }
     }
 
     // 3. 单次 merge-attributes 持久化（仅在确实有写入需要时调用）
     if (Object.keys(persistPayload).length > 0) {
-        await applyAIOverviewToCard(fileName, persistPayload);
+        const saved = await applyAIOverviewToCard(fileName, persistPayload);
+        if (!saved) {
+            throw new Error('写入角色卡失败');
+        }
+        if (persistPayload.summary !== undefined) {
+            getCmManager(character).summary = persistPayload.summary;
+        }
     }
 
-    if (shouldApplyTags) {
+    if (shouldApplyTags && appliedTagNames.length > 0) {
         console.log(`[CharManager] [AI Overview] Tags applied to ${fileName}: ${appliedTagNames.join(', ')}`);
     }
     
@@ -185,28 +188,35 @@ export async function parseBatchOverviewResult(aiResponse, characters, forceGene
                 const cm = getCmManager(char);
                 if (forceGenerateSummary || !cm.summary) {
                     persistPayload.summary = item.summary;
-                    cm.summary = item.summary;
                 }
             }
             
-            // 2. 应用标签（仅当 forceGenerateTags=true 或角色原本没有标签时）
-            const shouldApplyTags = forceGenerateTags || !checkCharHasTags(char);
+            // 2. 应用标签（仅在非仅概览模式，且 forceGenerateTags=true 或角色原本没有标签时）
+            const shouldApplyTags = generateMode !== 'summary' && (forceGenerateTags || !checkCharHasTags(char));
             const normalizedTags = (item.tags && Array.isArray(item.tags)) ? item.tags : [];
             let appliedTagNames = [];
             if (normalizedTags.length > 0 && shouldApplyTags) {
                 const sanitizedTags = sanitizeTags(normalizedTags);
-                const applyResult = await applyTagsByNames(fileName, sanitizedTags, { 
-                    replace: forceGenerateTags,
-                    skipSaveToFile: true
-                });
-                appliedTagNames = applyResult.finalTagNames;
-                persistPayload.tagNames = appliedTagNames;
-                console.log(`[CharManager] [AI Batch] ${char.name}: ${appliedTagNames.join(', ')}`);
+                if (sanitizedTags.length > 0) {
+                    const applyResult = await applyTagsByNames(fileName, sanitizedTags, { 
+                        replace: forceGenerateTags,
+                        skipSaveToFile: true
+                    });
+                    appliedTagNames = applyResult.finalTagNames;
+                    persistPayload.tagNames = appliedTagNames;
+                    console.log(`[CharManager] [AI Batch] ${char.name}: ${appliedTagNames.join(', ')}`);
+                }
             }
 
             // 3. 单次 merge-attributes 持久化
             if (Object.keys(persistPayload).length > 0) {
-                await applyAIOverviewToCard(fileName, persistPayload);
+                const saved = await applyAIOverviewToCard(fileName, persistPayload);
+                if (!saved) {
+                    throw new Error('写入角色卡失败');
+                }
+                if (persistPayload.summary !== undefined) {
+                    getCmManager(char).summary = persistPayload.summary;
+                }
             }
             
             outputResults.push({
@@ -253,14 +263,14 @@ export async function parseBatchOverviewResult(aiResponse, characters, forceGene
  * @param {function} onCharComplete - 角色完成回调 (result) => void
  * @returns {{ processed: number, errors: string[] }}
  */
-export async function parseStreamingBatchChunk(chunk, state, isDone, characterMap, forceGenerateTags, onCharComplete, generateMode = 'both') {
+export async function parseStreamingBatchChunk(chunk, state, isDone, characterMap, forceGenerateTags, onCharComplete, generateMode = 'both', forceGenerateSummary = false) {
     const { completeObjects, errors } = parseStreamingOverviewChunk(chunk, state, isDone);
     let processed = 0;
     
     for (const obj of completeObjects) {
         const char = characterMap.get(obj.fileName);
         if (char) {
-            const result = await processOverviewResult(obj, char, forceGenerateTags, generateMode);
+            const result = await processOverviewResult(obj, char, forceGenerateTags, generateMode, forceGenerateSummary);
             if (onCharComplete) {
                 onCharComplete(result);
             }
@@ -274,43 +284,53 @@ export async function parseStreamingBatchChunk(chunk, state, isDone, characterMa
 }
 
 /**
- * 处理单个概览结果（同步版本，用于流式处理）
- * 注意：此函数仅更新 char.data 对象，不进行持久化操作
+ * 处理单个概览结果并持久化（用于流式批量处理）
  * @param {object} overview - AI 返回的概览对象
  * @param {object} char - 角色对象
- * @param {boolean} forceGenerateTags - 是否强制生成标签
- * @returns {{ fileName: string, charName: string, success: boolean, error?: string }}
+ * @param {boolean} forceGenerateTags - 是否强制生成标签（覆盖已有标签）
+ * @param {string} generateMode - 生成模式：'both' | 'summary' | 'tags'
+ * @param {boolean} forceGenerateSummary - 是否强制生成概览（覆盖已有概览）
+ * @returns {Promise<{ fileName: string, charName: string, success: boolean, error?: string }>}
  */
-export async function processOverviewResult(overview, char, forceGenerateTags = false, generateMode = 'both') {
+export async function processOverviewResult(overview, char, forceGenerateTags = false, generateMode = 'both', forceGenerateSummary = false) {
     try {
         const fileName = getCharacterFileName(char);
         const hasExistingTags = checkCharHasTags(char);
         const persistPayload = {};
 
-        // 1. 计算 summary
+        // 1. 计算 summary（仅在覆盖或原本无概览时写入）
         if (generateMode !== 'tags' && overview.summary !== undefined) {
-            persistPayload.summary = overview.summary;
             const cm = getCmManager(char);
-            cm.summary = overview.summary;
+            if (forceGenerateSummary || !cm.summary) {
+                persistPayload.summary = overview.summary;
+            }
         }
         
         // 2. 计算 tags
         if (generateMode !== 'summary' && overview.tags && Array.isArray(overview.tags)) {
             if (forceGenerateTags || !hasExistingTags) {
                 const sanitizedTags = sanitizeTags(overview.tags);
-                const applyResult = await applyTagsByNames(fileName, sanitizedTags, { 
-                    replace: forceGenerateTags,
-                    skipSaveToFile: true
-                });
-                const appliedTagNames = applyResult.finalTagNames;
-                persistPayload.tagNames = appliedTagNames;
-                console.log(`[CharManager] [AI Stream] ${char.name} tags: ${appliedTagNames.join(', ')}`);
+                if (sanitizedTags.length > 0) {
+                    const applyResult = await applyTagsByNames(fileName, sanitizedTags, { 
+                        replace: forceGenerateTags,
+                        skipSaveToFile: true
+                    });
+                    const appliedTagNames = applyResult.finalTagNames;
+                    persistPayload.tagNames = appliedTagNames;
+                    console.log(`[CharManager] [AI Stream] ${char.name} tags: ${appliedTagNames.join(', ')}`);
+                }
             }
         }
 
         // 3. 单次 merge-attributes 持久化
         if (Object.keys(persistPayload).length > 0) {
-            await applyAIOverviewToCard(fileName, persistPayload);
+            const saved = await applyAIOverviewToCard(fileName, persistPayload);
+            if (!saved) {
+                throw new Error('写入角色卡失败');
+            }
+            if (persistPayload.summary !== undefined) {
+                getCmManager(char).summary = persistPayload.summary;
+            }
         }
         
         return {

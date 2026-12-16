@@ -20,6 +20,16 @@ export function getAuthHeaders() {
     return { 'Content-Type': 'application/json' };
 }
 
+export function getFetchApi() {
+    if (parentWin && typeof parentWin.fetch === 'function') {
+        return parentWin.fetch.bind(parentWin);
+    }
+    if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+        return window.fetch.bind(window);
+    }
+    return fetch;
+}
+
 export async function authFetch(url, opt = {}) {
     const headers = getAuthHeaders();
     if (opt.body instanceof FormData) {
@@ -27,6 +37,6 @@ export async function authFetch(url, opt = {}) {
     }
     opt.headers = Object.assign({}, headers, opt.headers || {});
     opt.credentials = 'same-origin';
-    const fetchFn = parentWin.fetch || window.fetch;
-    return fetchFn.call(parentWin, url, opt);
+    const fetchFn = getFetchApi();
+    return fetchFn(url, opt);
 }
