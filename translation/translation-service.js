@@ -1,10 +1,8 @@
 import { getSTContext } from '../context.js';
-import { getFetchApi } from '../api.js';
 import {
-    normalizeChatCompletionsUrl,
     hasValidApiKey,
-    buildAuthHeaders,
     buildChatCompletionBody,
+    requestChatCompletion,
     extractResponseText
 } from '../utils/llm-api.js';
 import {
@@ -413,16 +411,17 @@ export class TranslationService {
     }
 
     /**
-     * 调用 OpenAI Compatible API（自动兼容多厂商参数与响应格式）
+     * 调用 OpenAI Compatible API（自动兼容多厂商参数、酒馆后端无跨域转发与多格式响应）
      */
     async _callOpenAI(messages, options = {}) {
-        const url = normalizeChatCompletionsUrl(this.settings.openaiBaseUrl);
+        const baseUrl = this.settings.openaiBaseUrl || 'https://api.openai.com/v1';
         const apiKey = this.settings.openaiApiKey || '';
-        const model = this.settings.openaiModel || 'gpt-3.5-turbo';
+        const model = (this.settings.openaiModel || '').trim();
+        if (!model) {
+            throw new Error('未填写模型名称或接入点 ID，请在设置中填写（如 ep-xxx / doubao-xxx / deepseek-chat）');
+        }
         const externalSignal = options.signal || null;
-        const fetchApi = getFetchApi();
 
-        const headers = buildAuthHeaders(apiKey);
         const body = buildChatCompletionBody({
             model,
             messages,
@@ -437,10 +436,10 @@ export class TranslationService {
         const activeSignal = externalSignal || this.abortController.signal;
 
         try {
-            let res = await fetchApi(url, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify(body),
+            let res = await requestChatCompletion({
+                baseUrl,
+                apiKey,
+                body,
                 signal: activeSignal
             });
 
@@ -449,11 +448,10 @@ export class TranslationService {
                 const errTxt = await res.text();
                 if (/temperature|safety_settings|unknown|unmarshal|unsupported|extra_forbidden/i.test(errTxt)) {
                     console.warn('[CharManager] [Translation] 检测到参数不兼容 (400)，使用最小标准载荷重试:', errTxt.slice(0, 200));
-                    const minimalBody = { model, messages };
-                    res = await fetchApi(url, {
-                        method: 'POST',
-                        headers,
-                        body: JSON.stringify(minimalBody),
+                    res = await requestChatCompletion({
+                        baseUrl,
+                        apiKey,
+                        body: { model, messages },
                         signal: activeSignal
                     });
                 } else {
@@ -486,19 +484,20 @@ export class TranslationService {
     }
 
     /**
-     * 流式调用 OpenAI API（带自动降级，降级结果完整回灌 onChunk 防止丢译文）
+     * 流式调用 OpenAI API（自动酒馆后端防跨域 + 降级回灌 onChunk 防止丢译文）
      * @param {object[]} messages - 消息数组
      * @param {function} onChunk - chunk 回调 (content: string) => void
      * @param {AbortSignal} signal - 取消信号
      * @returns {Promise<string>}
      */
     async _callOpenAIStreaming(messages, onChunk, signal) {
-        const url = normalizeChatCompletionsUrl(this.settings.openaiBaseUrl);
+        const baseUrl = this.settings.openaiBaseUrl || 'https://api.openai.com/v1';
         const apiKey = this.settings.openaiApiKey || '';
-        const model = this.settings.openaiModel || 'gpt-3.5-turbo';
-        const fetchApi = getFetchApi();
+        const model = (this.settings.openaiModel || '').trim();
+        if (!model) {
+            throw new Error('未填写模型名称或接入点 ID，请在设置中填写（如 ep-xxx / doubao-xxx / deepseek-chat）');
+        }
 
-        const headers = buildAuthHeaders(apiKey);
         const body = buildChatCompletionBody({
             model,
             messages,
@@ -517,10 +516,10 @@ export class TranslationService {
         let fullContent = '';
 
         try {
-            const res = await fetchApi(url, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify(body),
+            const res = await requestChatCompletion({
+                baseUrl,
+                apiKey,
+                body,
                 signal
             });
 

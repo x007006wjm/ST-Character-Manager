@@ -5,8 +5,7 @@ import { syncAllTags, createTag } from './data.js';
 import { clearAllCache } from './db.js';
 import { galleryCountCache } from './gallery.js';
 import { FIXED_TRANSLATION_REQUIREMENTS } from './translation/translation-service.js';
-import { getFetchApi } from './api.js';
-import { normalizeModelsUrl, hasValidApiKey, buildAuthHeaders, extractModelsList, isLocalEndpoint } from './utils/llm-api.js';
+import { requestModelsList, hasValidApiKey, extractModelsList, isLocalEndpoint } from './utils/llm-api.js';
 import manifest from './manifest.json' with { type: 'json' };
 
 /**
@@ -681,35 +680,39 @@ export function showSettingsDialog({ createBaseDialog, toggleTheme, renderView, 
                             <span style="font-size:12px">API 协议</span>
                         </div>
                         <select id="cmSetAiApi" class="cm-select-input">
-                            <option value="openai" ${settings.translationApi === 'openai' ? 'selected' : ''}>OpenAI Compatible</option>
+                            <option value="openai" ${settings.translationApi !== 'tavern' ? 'selected' : ''}>OpenAI Compatible (含火山方舟/中转站)</option>
+                            <option value="tavern" ${settings.translationApi === 'tavern' ? 'selected' : ''}>酒馆原生 API (复用当前酒馆连接)</option>
                         </select>
                     </div>
 
                     <div class="cm-setting-item" style="margin:0;margin-bottom:8px">
                         <div class="cm-setting-label">
                             <span style="font-size:12px">API Base URL</span>
+                            <small>火山方舟填 https://ark.cn-beijing.volces.com/api/v3（自动经酒馆后端防跨域转发）</small>
                         </div>
-                        <input type="text" id="cmSetOpenaiUrlMain" class="cm-input" value="${settings.openaiBaseUrl || ''}" placeholder="https://api.openai.com/v1" style="width:100%;box-sizing:border-box">
+                        <input type="text" id="cmSetOpenaiUrlMain" class="cm-input" value="${escapeHtml(settings.openaiBaseUrl || '')}" placeholder="https://ark.cn-beijing.volces.com/api/v3" style="width:100%;box-sizing:border-box">
                     </div>
 
                     <div class="cm-setting-item" style="margin:0;margin-bottom:8px">
                         <div class="cm-setting-label">
                             <span style="font-size:12px">API Key</span>
                         </div>
-                        <input type="password" id="cmSetOpenaiKeyMain" class="cm-input" value="${settings.openaiApiKey || ''}" placeholder="sk-..." style="width:100%;box-sizing:border-box">
+                        <input type="password" id="cmSetOpenaiKeyMain" class="cm-input" value="${escapeHtml(settings.openaiApiKey || '')}" placeholder="sk-... 或火山方舟 API Key" style="width:100%;box-sizing:border-box">
                     </div>
 
                     <div class="cm-setting-item" style="margin:0;margin-bottom:8px">
                         <div class="cm-setting-label">
-                            <span style="font-size:12px">模型</span>
+                            <span style="font-size:12px">模型 / 接入点 ID</span>
+                            <small>支持下拉选择或直接手填（火山接入点如 ep-2025xxxx）</small>
                         </div>
                         <div class="cm-setting-control cm-setting-control-stack">
                             <div class="cm-setting-inline-controls">
                                 <select id="cmSetOpenaiModelMain" class="cm-select-input">
-                                    ${settings.openaiModel ? '<option value="' + settings.openaiModel + '" selected>' + settings.openaiModel + '</option>' : '<option value="">请先连接获取模型列表</option>'}
+                                    ${settings.openaiModel ? '<option value="' + escapeHtml(settings.openaiModel) + '" selected>' + escapeHtml(settings.openaiModel) + '</option>' : '<option value="">连接拉取或下方手填模型</option>'}
                                 </select>
                                 <button id="cmSetFetchModelsMain" class="cm-btn cm-btn-primary">🔗 连接</button>
                             </div>
+                            <input type="text" id="cmSetOpenaiModelInput" class="cm-input" value="${escapeHtml(settings.openaiModel || '')}" placeholder="手动输入模型名或火山接入点 ID (如 ep-xxx / doubao-seed-1-6)" style="width:100%;box-sizing:border-box;font-size:12px;padding:6px 10px;">
                             <div id="cmSetModelStatusMain" class="cm-setting-status"></div>
                         </div>
                     </div>
@@ -1639,7 +1642,8 @@ export function showTranslationSettingsDialog(createBaseDialog, notify, onSettin
                         <span>API 协议</span>
                     </div>
                     <select id="cmSetAiApi" class="cm-select-input">
-                        <option value="openai" ${settings.translationApi === 'openai' ? 'selected' : ''}>OpenAI Compatible</option>
+                        <option value="openai" ${settings.translationApi !== 'tavern' ? 'selected' : ''}>OpenAI Compatible (含火山方舟/中转站)</option>
+                        <option value="tavern" ${settings.translationApi === 'tavern' ? 'selected' : ''}>酒馆原生 API (复用当前酒馆连接)</option>
                     </select>
                 </div>
 
@@ -1647,26 +1651,29 @@ export function showTranslationSettingsDialog(createBaseDialog, notify, onSettin
                     <div class="cm-setting-item">
                         <div class="cm-setting-label">
                             <span>API Base URL</span>
+                            <small>火山方舟填 https://ark.cn-beijing.volces.com/api/v3（自动经酒馆后端防跨域转发）</small>
                         </div>
-                        <input type="text" id="cmSetOpenaiUrlMain" class="cm-input" value="${settings.openaiBaseUrl || ''}" placeholder="https://api.openai.com/v1" style="width:100%;box-sizing:border-box">
+                        <input type="text" id="cmSetOpenaiUrlMain" class="cm-input" value="${escapeHtml(settings.openaiBaseUrl || '')}" placeholder="https://ark.cn-beijing.volces.com/api/v3" style="width:100%;box-sizing:border-box">
                     </div>
                     <div class="cm-setting-item">
                         <div class="cm-setting-label">
                             <span>API Key</span>
                         </div>
-                        <input type="password" id="cmSetOpenaiKeyMain" class="cm-input" value="${settings.openaiApiKey || ''}" placeholder="sk-..." style="width:100%;box-sizing:border-box">
+                        <input type="password" id="cmSetOpenaiKeyMain" class="cm-input" value="${escapeHtml(settings.openaiApiKey || '')}" placeholder="sk-... 或火山方舟 API Key" style="width:100%;box-sizing:border-box">
                     </div>
                     <div class="cm-setting-item">
                         <div class="cm-setting-label">
-                            <span>模型</span>
+                            <span>模型 / 接入点 ID</span>
+                            <small>支持下拉选择或直接手填（火山接入点如 ep-2025xxxx）</small>
                         </div>
                         <div class="cm-setting-control cm-setting-control-stack">
                             <div class="cm-setting-inline-controls">
                                 <select id="cmSetOpenaiModelMain" class="cm-select-input">
-                                    ${settings.openaiModel ? '<option value="' + settings.openaiModel + '" selected>' + settings.openaiModel + '</option>' : '<option value="">请先连接获取模型列表</option>'}
+                                    ${settings.openaiModel ? '<option value="' + escapeHtml(settings.openaiModel) + '" selected>' + escapeHtml(settings.openaiModel) + '</option>' : '<option value="">连接拉取或下方手填模型</option>'}
                                 </select>
                                 <button id="cmSetFetchModelsMain" class="cm-btn cm-btn-primary">🔗 连接</button>
                             </div>
+                            <input type="text" id="cmSetOpenaiModelInput" class="cm-input" value="${escapeHtml(settings.openaiModel || '')}" placeholder="手动输入模型名或火山接入点 ID (如 ep-xxx / doubao-seed-1-6)" style="width:100%;box-sizing:border-box;font-size:12px;padding:6px 10px;">
                             <div id="cmSetModelStatusMain" class="cm-setting-status"></div>
                         </div>
                     </div>
@@ -1756,13 +1763,35 @@ function bindApiInputEvents(ov) {
         };
     }
     
-    // 模型选择
+    // 模型下拉与手填框双向同步（兼容火山引擎接入点 ID ep-xxx 等无法从 /models 拉取的模型）
     const modelSel = ov.querySelector('#cmSetOpenaiModelMain');
+    const modelInput = ov.querySelector('#cmSetOpenaiModelInput');
     if (modelSel) {
         modelSel.onchange = (e) => {
-            state.settings.openaiModel = e.target.value;
+            const val = e.target.value;
+            state.settings.openaiModel = val;
+            if (modelInput) modelInput.value = val;
             saveSettings();
         };
+    }
+    if (modelInput) {
+        const syncManualModel = (e) => {
+            const val = e.target.value.trim();
+            state.settings.openaiModel = val;
+            if (modelSel && val) {
+                let opt = Array.from(modelSel.options).find(o => o.value === val);
+                if (!opt) {
+                    opt = document.createElement('option');
+                    opt.value = val;
+                    opt.textContent = val;
+                    modelSel.appendChild(opt);
+                }
+                modelSel.value = val;
+            }
+            saveSettings();
+        };
+        modelInput.oninput = syncManualModel;
+        modelInput.onchange = syncManualModel;
     }
 }
 
@@ -1781,8 +1810,8 @@ function bindFetchModelsButton(ov, notify) {
         const statusEl = ov.querySelector('#cmSetModelStatusMain');
         const modelSelEl = ov.querySelector('#cmSetOpenaiModelMain');
         
+        const modelInputEl = ov.querySelector('#cmSetOpenaiModelInput');
         const rawBaseUrl = (urlInputEl?.value || 'https://api.openai.com/v1').trim();
-        const modelsUrl = normalizeModelsUrl(rawBaseUrl);
         const apiKey = (keyInputEl?.value || '').trim();
 
         if (!hasValidApiKey(rawBaseUrl, apiKey)) {
@@ -1792,7 +1821,7 @@ function bindFetchModelsButton(ov, notify) {
 
         mainFetchModelsBtn.disabled = true;
         mainFetchModelsBtn.textContent = '⏳ 连接中...';
-        if (statusEl) statusEl.textContent = '正在获取模型列表...';
+        if (statusEl) statusEl.textContent = '正在获取模型列表（必要时自动走酒馆后端转发）...';
 
         try {
             // 安全检查：非 HTTPS 远程连接时警告
@@ -1801,10 +1830,7 @@ function bindFetchModelsButton(ov, notify) {
                 if (statusEl) statusEl.innerHTML = '<span style="color:var(--cm-warning, #f59e0b)">⚠️ 警告：非 HTTPS 连接，API Key 可能不安全</span>';
             }
             
-            const fetchApi = getFetchApi();
-            const res = await fetchApi(modelsUrl, {
-                headers: buildAuthHeaders(apiKey, false)
-            });
+            const res = await requestModelsList({ baseUrl: rawBaseUrl, apiKey });
             if (!res.ok) {
                 const errTxt = await res.text().catch(() => '');
                 throw new Error(`HTTP ${res.status}${errTxt ? ' - ' + errTxt.slice(0, 120) : ''}`);
@@ -1812,33 +1838,39 @@ function bindFetchModelsButton(ov, notify) {
             const data = await res.json();
             const models = extractModelsList(data);
 
-            if (models.length === 0) throw new Error('未获取到模型列表');
+            if (models.length === 0) throw new Error('接口未返回模型列表，请在下方手填模型名或接入点 ID');
+
+            // 若用户已手填模型（例如火山接入点 ep-xxx），保留在列表顶部避免被覆盖
+            const currentModel = (state.settings.openaiModel || '').trim();
+            if (currentModel && !models.includes(currentModel)) {
+                models.unshift(currentModel);
+            }
 
             // 填充下拉列表（使用 DOM API 避免注入风险）
             if (modelSelEl) {
-                modelSelEl.innerHTML = ''; // 清空现有选项
+                modelSelEl.innerHTML = '';
                 models.forEach(m => {
                     const option = document.createElement('option');
                     option.value = m;
                     option.textContent = m;
-                    if (m === state.settings.openaiModel) {
+                    if (m === currentModel) {
                         option.selected = true;
                     }
                     modelSelEl.appendChild(option);
                 });
                 
-                // 如果当前选中的模型不在列表中，选择第一个
-                if (!models.includes(state.settings.openaiModel) && models.length > 0) {
+                if (!currentModel && models.length > 0) {
                     state.settings.openaiModel = models[0];
                     modelSelEl.value = models[0];
+                    if (modelInputEl) modelInputEl.value = models[0];
                     saveSettings();
                 }
             }
 
-            if (statusEl) statusEl.innerHTML = '<span style="color:#10b981">✅ 已获取 ' + models.length + ' 个模型</span>';
+            if (statusEl) statusEl.innerHTML = '<span style="color:var(--cm-success, #10b981)">✅ 已获取 ' + models.length + ' 个模型</span>';
         } catch (e) {
             console.error('[CharManager] [Settings] Fetch models error:', e);
-            if (statusEl) statusEl.innerHTML = '<span style="color:#ef4444">❌ 连接失败：' + e.message + '</span>';
+            if (statusEl) statusEl.innerHTML = '<span style="color:var(--cm-danger, #ef4444)">❌ 拉取失败：' + escapeHtml(e.message) + '（火山方舟等接口可直接在上方手填模型名或 ep-xxx 接入点 ID 使用）</span>';
         } finally {
             mainFetchModelsBtn.disabled = false;
             mainFetchModelsBtn.textContent = '🔗 连接';

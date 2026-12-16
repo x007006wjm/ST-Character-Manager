@@ -1,8 +1,13 @@
 /**
  * 通用 LLM OpenAI 兼容接口适配层
- * 统一处理 BaseURL 归一化、本地免 Key 端点、Gemini/推理模型参数差异、
- * 多格式响应提取、思考标签剥离以及模型列表解析。
+ * 统一处理：
+ * - BaseURL 归一化（兼容 /v1、/api/v3、完整 /chat/completions 等）
+ * - 本地免 Key 端点放行
+ * - 火山引擎方舟 / 阿里百炼等无浏览器 CORS 域名的酒馆后端自动转发（/api/backends/chat-completions/...）
+ * - Gemini / 推理模型参数差异适配
+ * - 多格式响应提取、思考标签剥离以及模型列表解析
  */
+import { authFetch, getFetchApi } from '../api.js';
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
@@ -12,6 +17,23 @@ const GEMINI_SAFETY_SETTINGS = [
     { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
     { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' }
 ];
+
+// 已知服务端未开放浏览器 CORS 跨域头的云厂商域名，优先走酒馆 Node.js 后端转发
+const KNOWN_NO_CORS_HOSTS = [
+    'volces.com',
+    'volcengine.com',
+    'aliyuncs.com',
+    'anthropic.com',
+    'tencentcloudapi.com',
+    'hunyuan.cloud.tencent.com',
+    'baidubce.com',
+    'minimax.chat',
+    'minimaxi.com',
+    'baichuan-ai.com'
+];
+
+// 运行期自动记住发生过 CORS/网络拦截的 origin，后续请求直接走酒馆后端免浪费预检
+const corsBlockedOrigins = new Set();
 
 /**
  * 拆分 URL 与查询参数/锚点，便于安全拼接路径
@@ -31,9 +53,23 @@ function splitUrlSuffix(rawUrl) {
 }
 
 /**
+ * 归一化 API Base URL（剥离末尾 /chat/completions、/completions、/models 与多余斜杠）
+ * 适用于传给酒馆后端 custom_url（酒馆会自动拼接 /chat/completions 或 /models）
+ * @param {string} rawUrl
+ * @returns {string}
+ */
+export function normalizeBaseUrl(rawUrl) {
+    let { base } = splitUrlSuffix(rawUrl);
+    base = base
+        .replace(/\/chat\/completions$/i, '')
+        .replace(/\/completions$/i, '')
+        .replace(/\/models$/i, '')
+        .replace(/\/+$/, '');
+    return base || DEFAULT_BASE_URL;
+}
+
+/**
  * 规范化 Chat Completions 请求地址
- * - 已以 /chat/completions 结尾：原样保留
- * - 其他地址：安全追加 /chat/completions
  * @param {string} baseUrl
  * @returns {string}
  */
@@ -47,8 +83,6 @@ export function normalizeChatCompletionsUrl(baseUrl) {
 
 /**
  * 规范化 Models 列表请求地址
- * - 若用户填了完整 /chat/completions 或 /completions 地址，自动回退一级再拼 /models
- * - 若已以 /models 结尾，原样保留
  * @param {string} baseUrl
  * @returns {string}
  */
@@ -66,7 +100,6 @@ export function normalizeModelsUrl(baseUrl) {
 
 /**
  * 判断是否为本地/局域网端点（如 Ollama / LM Studio / llama.cpp / vLLM）
- * 本地端点允许空 API Key
  * @param {string} baseUrl
  * @returns {boolean}
  */
@@ -87,10 +120,46 @@ export function isLocalEndpoint(baseUrl) {
         if (/^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host)) {
             return true;
         }
-    } catch (_) {
-        // 无法解析为标准 URL 时按非本地处理
-    }
+    } catch (_) {}
     return false;
+}
+
+/**
+ * 判断该地址是否应优先通过酒馆 Node 后端代理转发（规避浏览器 CORS）
+ * @param {string} rawUrl
+ * @returns {boolean}
+ */
+export function shouldPreferSTProxy(rawUrl) {
+    try {
+        const u = new URL(String(rawUrl || '').trim());
+        if (corsBlockedOrigins.has(u.origin)) return true;
+        const host = u.hostname.toLowerCase();
+        return KNOWN_NO_CORS_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * 记录某个 origin 触发了浏览器 CORS/网络阻断
+ * @param {string} rawUrl
+ */
+export function markOriginCorsBlocked(rawUrl) {
+    try {
+        const u = new URL(String(rawUrl || '').trim());
+        corsBlockedOrigins.add(u.origin);
+    } catch (_) {}
+}
+
+/**
+ * 判断是否为浏览器网络/CORS 阻断错误（非用户主动取消）
+ * @param {Error} err
+ * @returns {boolean}
+ */
+export function isLikelyCorsOrNetworkError(err) {
+    if (!err || err.name === 'AbortError') return false;
+    const msg = String(err.message || '');
+    return err instanceof TypeError || /failed to fetch|networkerror|load failed|cors|fetch/i.test(msg);
 }
 
 /**
@@ -120,6 +189,18 @@ export function buildAuthHeaders(apiKey, includeContentType = true) {
         headers['Authorization'] = `Bearer ${key}`;
     }
     return headers;
+}
+
+/**
+ * 构建传给 SillyTavern custom_include_headers 的 JSON/YAML 字符串
+ * 用于在酒馆后端覆盖默认 Authorization 头
+ * @param {string} apiKey
+ * @returns {string}
+ */
+export function buildSTCustomIncludeHeaders(apiKey) {
+    const key = String(apiKey || '').trim();
+    if (!key) return '';
+    return JSON.stringify({ Authorization: `Bearer ${key}` });
 }
 
 /**
@@ -176,12 +257,162 @@ export function buildChatCompletionBody({ model, messages, temperature, maxToken
         body.stream = true;
     }
 
-    // 仅在 Gemini 模型上附加 safety_settings，防止 OpenAI / DeepSeek / Claude / 严格中转站报 400
+    // 仅在 Gemini 模型上附加 safety_settings，防止火山/OpenAI/DeepSeek/Claude/严格中转站报 400
     if (isGeminiModel(model)) {
         body.safety_settings = GEMINI_SAFETY_SETTINGS;
     }
 
     return body;
+}
+
+/**
+ * 构建 SillyTavern 后端 /api/backends/chat-completions/generate 转发请求体
+ * @param {object} params
+ * @param {string} params.baseUrl
+ * @param {string} params.apiKey
+ * @param {object} params.body - 标准 OpenAI 请求体
+ * @returns {object}
+ */
+export function buildSTProxyGenerateBody({ baseUrl, apiKey, body }) {
+    const proxyPayload = {
+        chat_completion_source: 'custom',
+        custom_url: normalizeBaseUrl(baseUrl),
+        custom_include_headers: buildSTCustomIncludeHeaders(apiKey),
+        model: body.model,
+        messages: body.messages,
+        stream: Boolean(body.stream)
+    };
+
+    if (typeof body.temperature === 'number') {
+        proxyPayload.temperature = body.temperature;
+    }
+    if (typeof body.max_tokens === 'number') {
+        proxyPayload.max_tokens = body.max_tokens;
+    } else if (typeof body.max_completion_tokens === 'number') {
+        proxyPayload.max_tokens = body.max_completion_tokens;
+    }
+    if (body.safety_settings) {
+        proxyPayload.custom_include_body = JSON.stringify({ safety_settings: body.safety_settings });
+    }
+
+    return proxyPayload;
+}
+
+/**
+ * 发送 Chat Completions 请求（内置酒馆后端无跨域自动转发）
+ * - 已知无 CORS 域名（如火山引擎方舟、阿里百炼等）直接走 SillyTavern 后端 /api/backends/chat-completions/generate
+ * - 其余地址优先直连；若触发浏览器 CORS / Failed to fetch，自动记住域名并透明切换酒馆后端转发
+ *
+ * @param {object} params
+ * @param {string} params.baseUrl
+ * @param {string} params.apiKey
+ * @param {object} params.body
+ * @param {AbortSignal} [params.signal]
+ * @returns {Promise<Response>}
+ */
+export async function requestChatCompletion({ baseUrl, apiKey, body, signal = null }) {
+    const directUrl = normalizeChatCompletionsUrl(baseUrl);
+    const directHeaders = buildAuthHeaders(apiKey);
+    const fetchApi = getFetchApi();
+
+    const sendViaSTProxy = async () => {
+        const proxyPayload = buildSTProxyGenerateBody({ baseUrl, apiKey, body });
+        return await authFetch('/api/backends/chat-completions/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(proxyPayload),
+            signal
+        });
+    };
+
+    const sendDirect = async () => {
+        return await fetchApi(directUrl, {
+            method: 'POST',
+            headers: directHeaders,
+            body: JSON.stringify(body),
+            signal
+        });
+    };
+
+    if (shouldPreferSTProxy(baseUrl)) {
+        try {
+            const proxyRes = await sendViaSTProxy();
+            // 若当前不在酒馆后端环境（如本地单测/独立调试导致 404），再尝试直连
+            if (proxyRes.status !== 404) {
+                return proxyRes;
+            }
+        } catch (proxyErr) {
+            if (proxyErr?.name === 'AbortError' || signal?.aborted) throw proxyErr;
+            console.warn('[CharManager] [LLM] 酒馆后端转发失败，尝试浏览器直连:', proxyErr.message);
+        }
+        return await sendDirect();
+    }
+
+    try {
+        return await sendDirect();
+    } catch (directErr) {
+        if (!isLikelyCorsOrNetworkError(directErr) || signal?.aborted) {
+            throw directErr;
+        }
+        console.warn('[CharManager] [LLM] 浏览器直连被拦截（疑似 CORS），自动切换酒馆后端转发:', directErr.message);
+        markOriginCorsBlocked(baseUrl);
+        return await sendViaSTProxy();
+    }
+}
+
+/**
+ * 拉取 /models 列表（内置酒馆后端 /api/backends/chat-completions/status 无跨域自动转发）
+ * @param {object} params
+ * @param {string} params.baseUrl
+ * @param {string} params.apiKey
+ * @returns {Promise<Response>}
+ */
+export async function requestModelsList({ baseUrl, apiKey }) {
+    const modelsUrl = normalizeModelsUrl(baseUrl);
+    const directHeaders = buildAuthHeaders(apiKey, false);
+    const fetchApi = getFetchApi();
+
+    const sendViaSTProxy = async () => {
+        return await authFetch('/api/backends/chat-completions/status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                chat_completion_source: 'custom',
+                custom_url: normalizeBaseUrl(baseUrl),
+                custom_include_headers: buildSTCustomIncludeHeaders(apiKey)
+            })
+        });
+    };
+
+    const sendDirect = async () => {
+        return await fetchApi(modelsUrl, {
+            method: 'GET',
+            headers: directHeaders
+        });
+    };
+
+    if (shouldPreferSTProxy(baseUrl)) {
+        try {
+            const proxyRes = await sendViaSTProxy();
+            if (proxyRes.status !== 404) {
+                return proxyRes;
+            }
+        } catch (proxyErr) {
+            console.warn('[CharManager] [LLM] 模型列表经酒馆后端转发失败，尝试直连:', proxyErr.message);
+        }
+        return await sendDirect();
+    }
+
+    try {
+        return await sendDirect();
+    } catch (directErr) {
+        if (!isLikelyCorsOrNetworkError(directErr)) {
+            throw directErr;
+        }
+        console.warn('[CharManager] [LLM] 拉取模型直连被 CORS 拦截，自动切换酒馆后端转发:', directErr.message);
+        markOriginCorsBlocked(baseUrl);
+        return await sendViaSTProxy();
+    }
 }
 
 /**
@@ -191,11 +422,10 @@ export function buildChatCompletionBody({ model, messages, temperature, maxToken
  */
 export function stripThinkingTags(text) {
     if (!text || typeof text !== 'string') return '';
-    let cleaned = text
+    const cleaned = text
         .replace(/<(think|thought|reasoning)>[\s\S]*?<\/\1>/gi, '')
         .trim();
 
-    // 若流截断导致开头存在未闭合的思考标签，且后面没有正文，直接返回空字符串避免误解析
     if (/^<(think|thought|reasoning)>/i.test(cleaned) && !/<\/(think|thought|reasoning)>/i.test(cleaned)) {
         return '';
     }
@@ -214,7 +444,6 @@ export function normalizeContentField(content) {
             .map(part => {
                 if (typeof part === 'string') return part;
                 if (part && typeof part === 'object') {
-                    // 跳过 thinking block，仅提取文本块
                     if (part.type === 'thinking' || part.type === 'reasoning') return '';
                     if (typeof part.text === 'string') return part.text;
                     if (typeof part.content === 'string') return part.content;
@@ -236,7 +465,6 @@ export function extractResponseText(data) {
         throw new Error('API 返回数据格式异常：响应体为空');
     }
 
-    // 兼容部分中转站在 HTTP 200 中返回 { error: ... }
     if (data.error) {
         const errMsg = typeof data.error === 'string'
             ? data.error
@@ -244,12 +472,10 @@ export function extractResponseText(data) {
         throw new Error(`API 返回错误：${errMsg}`);
     }
 
-    // 标准 OpenAI Chat Completions
     if (Array.isArray(data.choices) && data.choices.length > 0) {
         const first = data.choices[0];
         if (first?.message) {
-            const text = normalizeContentField(first.message.content);
-            return text;
+            return normalizeContentField(first.message.content);
         }
         if (typeof first?.text === 'string') {
             return first.text;
@@ -259,12 +485,10 @@ export function extractResponseText(data) {
         }
     }
 
-    // 兼容 Anthropic Messages 格式（部分代理直接透传）
     if (Array.isArray(data.content)) {
         return normalizeContentField(data.content);
     }
 
-    // 兼容 Gemini 原生 candidates 格式
     if (Array.isArray(data.candidates) && data.candidates[0]?.content?.parts) {
         return data.candidates[0].content.parts
             .filter(p => !p.thought && typeof p.text === 'string')

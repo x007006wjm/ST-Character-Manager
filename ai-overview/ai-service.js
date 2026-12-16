@@ -3,12 +3,10 @@
  * 复用翻译模块的 OpenAI 配置，为角色卡生成概览和标签
  */
 import { state } from '../state.js';
-import { getFetchApi } from '../api.js';
 import {
-    normalizeChatCompletionsUrl,
     hasValidApiKey,
-    buildAuthHeaders,
     buildChatCompletionBody,
+    requestChatCompletion,
     extractResponseText
 } from '../utils/llm-api.js';
 import { buildOverviewPrompt, buildBatchOverviewPrompt } from './prompt-builder.js';
@@ -415,38 +413,39 @@ export function getAIConfig() {
  * @returns {Promise<string>}
  */
 async function callOpenAI(config, prompt, maxTokens = 2048) {
-    const url = normalizeChatCompletionsUrl(config.baseUrl);
+    const model = (config.model || '').trim();
+    if (!model) {
+        throw new Error('未填写模型名称或接入点 ID，请在设置中配置模型');
+    }
     const messages = [
         { role: 'system', content: AI_OVERVIEW_SYSTEM_PROMPT },
         { role: 'user', content: prompt }
     ];
     const body = buildChatCompletionBody({
-        model: config.model,
+        model,
         messages,
         temperature: 1.0,
         maxTokens,
         stream: false
     });
-    const headers = buildAuthHeaders(config.apiKey);
     
     if (state.settings.debugMode) {
         console.log('[CharManager] [AI Overview] Request:', JSON.stringify(body, null, 2));
     }
     
-    const fetchApi = getFetchApi();
-    let res = await fetchApi(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body)
+    let res = await requestChatCompletion({
+        baseUrl: config.baseUrl,
+        apiKey: config.apiKey,
+        body
     });
 
     if (res.status === 400) {
         const errTxt = await res.text();
         if (/temperature|safety_settings|max_tokens|max_completion_tokens|unknown|unmarshal|unsupported/i.test(errTxt)) {
-            res = await fetchApi(url, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ model: config.model, messages })
+            res = await requestChatCompletion({
+                baseUrl: config.baseUrl,
+                apiKey: config.apiKey,
+                body: { model, messages }
             });
         } else {
             throw new Error(`AI API 请求失败 (${res.status}): ${errTxt.slice(0, 200)}`);
@@ -471,7 +470,7 @@ async function callOpenAI(config, prompt, maxTokens = 2048) {
 }
 
 /**
- * 流式调用 OpenAI API（带自动降级）
+ * 流式调用 OpenAI API（带酒馆后端防跨域与自动降级）
  * @param {object} config - API 配置
  * @param {string} prompt - 提示词
  * @param {function} onChunk - chunk 回调 (content: string) => void
@@ -480,19 +479,21 @@ async function callOpenAI(config, prompt, maxTokens = 2048) {
  * @returns {Promise<string>} - 完整响应文本
  */
 async function callOpenAIStreaming(config, prompt, onChunk, maxTokens = 4096, signal = null) {
-    const url = normalizeChatCompletionsUrl(config.baseUrl);
+    const model = (config.model || '').trim();
+    if (!model) {
+        throw new Error('未填写模型名称或接入点 ID，请在设置中配置模型');
+    }
     const messages = [
         { role: 'system', content: AI_OVERVIEW_SYSTEM_PROMPT },
         { role: 'user', content: prompt }
     ];
     const body = buildChatCompletionBody({
-        model: config.model,
+        model,
         messages,
         temperature: 1.0,
         maxTokens,
         stream: true
     });
-    const headers = buildAuthHeaders(config.apiKey);
     
     // 输出请求日志（仅在 debugMode 下）
     if (state.settings.debugMode) {
@@ -500,11 +501,10 @@ async function callOpenAIStreaming(config, prompt, onChunk, maxTokens = 4096, si
     }
     
     try {
-        const fetchApi = getFetchApi();
-        const res = await fetchApi(url, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(body),
+        const res = await requestChatCompletion({
+            baseUrl: config.baseUrl,
+            apiKey: config.apiKey,
+            body,
             signal
         });
         
