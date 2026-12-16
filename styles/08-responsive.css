@@ -250,11 +250,27 @@
 
 /* Compact Mobile (<= 600px) */
 @media (max-width: 600px) {
+    .cm-header {
+        padding: 0 10px;
+        height: 48px;
+    }
+
+    .cm-header h2 {
+        font-size: 14px;
+        gap: 6px;
+        padding-right: 6px;
+    }
+
+    .cm-header-stats {
+        font-size: 10.5px;
+        padding: 2px 7px;
+        margin-left: 2px;
+    }
+
     .cm-header .cm-header-actions {
         gap: 2px;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         justify-content: flex-end;
-        max-width: 152px;
     }
 
     .cm-detail .cm-header-actions {
@@ -263,9 +279,10 @@
         max-width: none;
     }
 
-    .cm-header-btn {
-        width: 34px;
-        height: 34px;
+    .cm-header-btn,
+    .cm-close {
+        width: 30px;
+        height: 30px;
         padding: 0;
         font-size: 14px;
     }
@@ -274,6 +291,47 @@
         flex-wrap: wrap;
         gap: 8px;
         padding: 8px 10px;
+    }
+
+    .cm-sort-controls {
+        justify-content: flex-start;
+        gap: 6px;
+    }
+
+    .cm-sort-btn {
+        padding: 4px 8px;
+        height: 28px;
+        font-size: 11.5px;
+        flex-shrink: 0;
+    }
+
+    .cm-zoom-control {
+        padding: 0 6px;
+        gap: 3px;
+        height: 28px;
+    }
+
+    .cm-zoom-control .cm-zoom-input,
+    .cm-zoom-input {
+        width: 48px !important;
+        min-width: 44px !important;
+        max-width: 56px !important;
+    }
+
+    .cm-zoom-val {
+        font-size: 10px;
+        min-width: 28px;
+    }
+
+    .cm-toolbar .cm-select-wrap {
+        height: 28px;
+        margin-left: auto;
+        max-width: 148px;
+    }
+
+    .cm-toolbar .cm-select-wrap .cm-select-input {
+        font-size: 11.5px;
+        padding: 0 22px 0 8px !important;
     }
 
     .cm-search-wrap {
