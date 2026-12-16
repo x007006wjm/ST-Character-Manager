@@ -3483,52 +3483,52 @@ function createModal() {
 
     m.innerHTML = '<div class="cm-dialog">' +
         '<div class="cm-header">' +
-        '<h2><span style="margin-right:6px">' + ICONS.folder + '</span> 角色卡管理<span id="cmHeaderStats" class="cm-header-stats"></span></h2>' +
+        '<h2>' + ICONS.folder + '<span>角色卡管理</span><span id="cmHeaderStats" class="cm-header-stats"></span></h2>' +
         '<div class="cm-header-actions">' +
-        '<button class="cm-header-btn cm-mobile-only" id="cmMobileMenuBtn" title="更多">' + ICONS.menu + '</button>' +
+        '<button class="cm-header-btn cm-mobile-only" id="cmMobileMenuBtn" title="更多" aria-label="更多菜单">' + ICONS.menu + '</button>' +
         '<div class="cm-desktop-actions">' +
-        '<button class="cm-header-btn" id="cmSettingsBtn" title="设置">' + ICONS.settings + '</button>' +
-        '<button class="cm-header-btn" id="cmMetadataSepBtn" title="元数据分离器">' + ICONS.box + '</button>' +
-        '<button class="cm-header-btn" id="cmThemeBtn" title="切换主题">' + (state.isDarkMode ? ICONS.moon : ICONS.sun) + '</button>' +
-        '<button class="cm-header-btn" id="cmMigrateBtn" title="从旧版本迁移数据" style="display:none;color:#fbbf24">📥</button>' +
-        '<button class="cm-header-btn" id="cmImportBtn" title="导入角色/ZIP">' + ICONS.upload + '</button>' +
-        '<button class="cm-header-btn" id="cmUrlImportBtn" title="从 URL 导入">' + ICONS.link + '</button>' +
+        '<button class="cm-header-btn" id="cmSettingsBtn" title="设置" aria-label="设置">' + ICONS.settings + '</button>' +
+        '<button class="cm-header-btn" id="cmMetadataSepBtn" title="元数据分离器" aria-label="元数据分离器">' + ICONS.box + '</button>' +
+        '<button class="cm-header-btn" id="cmThemeBtn" title="切换主题" aria-label="切换深浅主题">' + (state.isDarkMode ? ICONS.moon : ICONS.sun) + '</button>' +
+        '<button class="cm-header-btn" id="cmMigrateBtn" title="从旧版本迁移数据" aria-label="从旧版本迁移数据" style="display:none;color:var(--cm-warning)">' + ICONS.download + '</button>' +
+        '<button class="cm-header-btn" id="cmImportBtn" title="导入角色/ZIP" aria-label="导入角色卡">' + ICONS.upload + '</button>' +
+        '<button class="cm-header-btn" id="cmUrlImportBtn" title="从 URL 导入" aria-label="从 URL 导入">' + ICONS.link + '</button>' +
         '</div>' +
-        '<button class="cm-header-btn" id="cmSyncBtn" title="快速刷新">' + ICONS.refresh + '</button>' +
-        '<button class="cm-header-btn" id="cmFullScanBtn" title="强制全量刷新">' + ICONS.search + '</button>' +
-        '<button class="cm-close">' + ICONS.close + '</button>' +
+        '<button class="cm-header-btn" id="cmSyncBtn" title="快速刷新" aria-label="快速刷新">' + ICONS.refresh + '</button>' +
+        '<button class="cm-header-btn" id="cmFullScanBtn" title="强制全量刷新" aria-label="强制全量刷新">' + ICONS.search + '</button>' +
+        '<button class="cm-close" title="关闭" aria-label="关闭角色卡管理器">' + ICONS.close + '</button>' +
         '<div class="cm-mobile-menu" id="cmMobileMenu" style="display:none">' +
         '<div class="cm-menu-item" id="cmMenuImport">' + ICONS.upload + ' 导入文件</div>' +
         '<div class="cm-menu-item" id="cmMenuUrlImport">' + ICONS.link + ' URL 导入</div>' +
         '<div class="cm-menu-item" id="cmMenuAIGenerate">' + ICONS.ai + ' AI 概览</div>' +
         '<div class="cm-menu-item" id="cmMenuSettings">' + ICONS.settings + ' 设置</div>' +
         '<div class="cm-menu-item" id="cmMenuTheme">' + (state.isDarkMode ? ICONS.moon : ICONS.sun) + ' 切换主题</div>' +
-        '<div class="cm-menu-item" id="cmMenuMigrate" style="display:none">📥 迁移数据</div>' +
+        '<div class="cm-menu-item" id="cmMenuMigrate" style="display:none">' + ICONS.download + ' 迁移数据</div>' +
         '</div>' +
         '</div>' +
         '</div>' +
         '<div class="cm-toolbar">' +
         '<div class="cm-toolbar-row">' +
-        '<button class="cm-btn cm-btn-secondary" id="cmToggleSidebar" style="width:32px;padding:0;justify-content:center;">' + ICONS.menu + '</button>' +
-        '<button class="cm-btn cm-btn-secondary" id="cmOpenTagManager" title="管理标签" style="width:32px;padding:0;justify-content:center;">' + ICONS.settings + '</button>' +
+        '<button class="cm-btn cm-btn-secondary" id="cmToggleSidebar" title="展开/收起侧边栏" aria-label="展开或收起侧边栏" style="width:32px;padding:0;justify-content:center;">' + ICONS.menu + '</button>' +
+        '<button class="cm-btn cm-btn-secondary" id="cmOpenTagManager" title="管理标签" aria-label="管理标签" style="width:32px;padding:0;justify-content:center;">' + ICONS.settings + '</button>' +
         '<div class="cm-tabs"><button class="cm-tab active" data-view="all">全部</button><button class="cm-tab" data-view="favorites">收藏</button><button class="cm-tab" data-view="tags">分类</button></div>' +
         '<div class="cm-search-wrap">' +
-        '<span class="cm-search-icon" id="cmRandomDice" title="随机抽取 (长按切换模式)" style="pointer-events:auto;cursor:pointer;margin-right:4px">🎲</span>' +
-        '<input type="text" class="cm-search-input" id="cmSearchInput" placeholder="搜索...">' +
-        '<button id="cmSearchClear" class="cm-search-clear" title="清除">' + ICONS.close + '</button>' +
+        '<span class="cm-search-icon" id="cmRandomDice" role="button" tabindex="0" title="随机抽取 (长按切换模式)" aria-label="随机抽取角色" style="pointer-events:auto;cursor:pointer;">' + ICONS.dice + '</span>' +
+        '<input type="text" class="cm-search-input" id="cmSearchInput" placeholder="搜索角色、作者、标签或备注..." aria-label="搜索角色卡">' +
+        '<button id="cmSearchClear" class="cm-search-clear" title="清除" aria-label="清除搜索">' + ICONS.close + '</button>' +
         '</div>' +
         '</div>' +
         '<div class="cm-toolbar-row">' +
         '<div class="cm-sort-controls">' +
         '<button class="cm-sort-btn" id="cmShowDupes">' + ICONS.dupe + ' 重复</button>' +
         '<div class="cm-zoom-control">' +
-        '<button class="cm-zoom-btn" id="cmZoomOutBtn">' + ICONS.zoomOut + '</button>' +
-        '<input type="range" class="cm-zoom-input" min="60" max="300" step="20" value="' + state.zoomLevel + '">' +
-        '<button class="cm-zoom-btn" id="cmZoomInBtn">' + ICONS.zoomIn + '</button>' +
+        '<button class="cm-zoom-btn" id="cmZoomOutBtn" title="缩小卡片" aria-label="缩小卡片">' + ICONS.zoomOut + '</button>' +
+        '<input type="range" class="cm-zoom-input" aria-label="调整卡片大小" min="60" max="300" step="20" value="' + state.zoomLevel + '">' +
+        '<button class="cm-zoom-btn" id="cmZoomInBtn" title="放大卡片" aria-label="放大卡片">' + ICONS.zoomIn + '</button>' +
         '<span id="cmZoomVal" class="cm-zoom-val">' + state.zoomLevel + 'px</span>' +
         '</div>' +
         '<div class="cm-select-wrap">' +
-        '<select class="cm-select-input" id="cmSortSelect">' +
+        '<select class="cm-select-input" id="cmSortSelect" aria-label="排序方式">' +
         characterSortOptionsHtml +
         '</select>' +
         '</div>' +
@@ -3540,16 +3540,16 @@ function createModal() {
         '<button class="cm-btn cm-btn-secondary" id="cmSelectAll">全选</button>' +
         '<button class="cm-btn cm-btn-secondary" id="cmClearSel">退出</button>' +
         '<button class="cm-btn cm-btn-primary" id="cmBatchTag">标签</button>' +
-        '<button class="cm-btn cm-btn-success" id="cmBatchAIGenerate">🪄 AI 概览</button>' +
-        '<button class="cm-btn cm-btn-secondary" id="cmBatchFav">' + ICONS.star + '</button>' +
-        '<button class="cm-btn cm-btn-danger" id="cmDelSel">' + ICONS.trash + '</button>' +
-        '<button class="cm-btn cm-btn-secondary" id="cmBackupSel">' + ICONS.download + '</button>' +
+        '<button class="cm-btn cm-btn-success" id="cmBatchAIGenerate">' + ICONS.ai + ' AI 概览</button>' +
+        '<button class="cm-btn cm-btn-secondary" id="cmBatchFav" title="批量收藏" aria-label="批量收藏">' + ICONS.star + '</button>' +
+        '<button class="cm-btn cm-btn-danger" id="cmDelSel" title="批量删除" aria-label="批量删除">' + ICONS.trash + '</button>' +
+        '<button class="cm-btn cm-btn-secondary" id="cmBackupSel" title="批量备份" aria-label="批量备份">' + ICONS.download + '</button>' +
         '</div>' +
         '<div class="cm-main">' +
         '<div class="cm-sidebar" id="cmTagSidebar"></div>' +
         '<div class="cm-resizer" id="cmSidebarResizer"></div>' +
         '<div class="cm-body" id="cmBody">' +
-        '<div style="text-align:center;padding:60px 20px;color:var(--cm-text-sec)"><div style="opacity:0.5;margin-bottom:16px">' + ICONS.search.replace('16', '48') + '</div><div>点击刷新开始</div></div>' +
+        '<div style="text-align:center;padding:60px 20px;color:var(--cm-text-sec)"><div style="opacity:0.45;margin-bottom:14px">' + ICONS.search.replace(/16/g, '44') + '</div><div style="font-size:13.5px">点击右上角刷新按钮开始加载角色库</div></div>' +
         '</div>' +
         '</div>' +
         '</div>';

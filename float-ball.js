@@ -1,4 +1,5 @@
 import { doc, parentWin } from './context.js';
+import { ICONS } from './constants.js';
 
 const BALL_ID = 'cmFloatBall';
 const POSITION_KEY = 'cm_floatBall_position';
@@ -67,8 +68,10 @@ export function createFloatBall(openModalCallback) {
     const ball = doc.createElement('div');
     ball.id = BALL_ID;
     ball.className = 'cm-float-ball';
-    ball.innerHTML = '📁';
+    ball.innerHTML = ICONS.folder;
     ball.title = '角色卡管理';
+    ball.setAttribute('role', 'button');
+    ball.setAttribute('aria-label', '打开角色卡管理');
 
     const pos = loadPosition();
     ball.style.left = pos.left + 'px';

@@ -1,0 +1,446 @@
+/* ============================================================
+ * Obsidian Studio — Hero Character Cards & Cover Modes
+ * ============================================================ */
+
+.cm-card {
+    aspect-ratio: 2 / 3;
+    position: relative;
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--cm-card-bg);
+    cursor: pointer;
+    border: 1px solid var(--cm-border);
+    box-shadow: var(--cm-shadow-sm);
+    transition: transform var(--cm-duration) var(--cm-ease),
+                box-shadow var(--cm-duration) var(--cm-ease),
+                border-color var(--cm-duration) var(--cm-ease);
+    user-select: none;
+    content-visibility: auto;
+    contain-intrinsic-size: 0 240px;
+    contain: layout paint style;
+    container-type: inline-size;
+    container-name: card;
+}
+
+.cm-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--cm-border-strong);
+    box-shadow: 0 14px 28px -8px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--cm-border-strong);
+    z-index: var(--cm-z-index-base, 2);
+}
+
+.cm-theme-light .cm-card:hover {
+    box-shadow: 0 14px 26px -8px rgba(15, 23, 42, 0.16), 0 0 0 1px var(--cm-border-strong);
+}
+
+.cm-card-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+    display: block;
+    pointer-events: none;
+    transition: transform 360ms var(--cm-ease);
+}
+
+.cm-card:hover .cm-card-img:not(.cm-card-img-blur) {
+    transform: scale(1.03);
+}
+
+/* Selected state — crisp studio indigo ring */
+.cm-card.cm-sel {
+    border-color: var(--cm-primary);
+    box-shadow: 0 0 0 2px var(--cm-primary), 0 10px 24px -6px var(--cm-primary-glow);
+}
+
+/* Duplicate warning state */
+.cm-card.cm-dup {
+    border-color: var(--cm-warning);
+    box-shadow: 0 0 0 1px var(--cm-warning);
+}
+
+.cm-card.pressing .cm-card-overlay-bottom {
+    background: rgba(6, 8, 14, 0.82);
+    height: 100%;
+}
+
+/* ---------- Current Active Card (Refined Conic Halo) & Favorite Card ---------- */
+@keyframes cm-rainbow-rotate {
+    100% { transform: rotate(360deg); }
+}
+
+.cm-card.cm-current {
+    padding: 2.5px;
+    border: none;
+    box-shadow: 0 0 18px rgba(129, 140, 248, 0.32);
+}
+
+.cm-card.cm-current::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: conic-gradient(
+        from 0deg,
+        #f43f5e,
+        #f59e0b,
+        #10b981,
+        #6366f1,
+        #a855f7,
+        #f43f5e
+    );
+    animation: cm-rainbow-rotate 3.8s linear infinite;
+    z-index: -2;
+}
+
+.cm-card.cm-current::after {
+    content: '';
+    position: absolute;
+    inset: 2.5px;
+    background: var(--cm-card-bg);
+    border-radius: 10px;
+    z-index: -1;
+}
+
+.cm-card.cm-current .cm-card-img,
+.cm-card.cm-current .cm-card-no-image {
+    border-radius: 10px;
+}
+
+.cm-card.cm-current:hover {
+    box-shadow: 0 8px 26px rgba(129, 140, 248, 0.45);
+}
+
+.cm-card.cm-favorite {
+    border: 1.5px solid var(--cm-fav);
+    box-shadow: 0 0 14px -2px rgba(244, 114, 182, 0.34);
+}
+
+.cm-card.cm-favorite:hover {
+    box-shadow: 0 12px 24px -6px rgba(244, 114, 182, 0.45);
+}
+
+.cm-card.cm-current.cm-favorite {
+    padding: 2.5px;
+    border: none;
+    box-shadow: 0 0 18px rgba(129, 140, 248, 0.35);
+}
+
+/* ---------- Scrim & Card Content Layer ---------- */
+.cm-card-overlay-bottom {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 58%;
+    background: linear-gradient(
+        to top,
+        rgba(7, 9, 14, 0.92) 0%,
+        rgba(7, 9, 14, 0.58) 38%,
+        rgba(7, 9, 14, 0.14) 72%,
+        rgba(7, 9, 14, 0) 100%
+    );
+    pointer-events: none;
+    transition: background var(--cm-duration) var(--cm-ease), height var(--cm-duration) var(--cm-ease);
+}
+
+.cm-card-content {
+    position: absolute;
+    inset: 0;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    pointer-events: none;
+}
+
+/* ---------- Top Badges (Glassmorphic Pills) ---------- */
+.cm-card-badges-top-left {
+    position: absolute;
+    top: 7px;
+    left: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    pointer-events: none;
+    align-items: flex-start;
+}
+
+.cm-top-right-badges {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: flex-end;
+    pointer-events: none;
+}
+
+.cm-badge {
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-weight: 600;
+    line-height: 1.3;
+    background: rgba(11, 13, 18, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #f8fafc;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.cm-badge-dup {
+    background: rgba(245, 158, 11, 0.92);
+    border-color: rgba(255, 255, 255, 0.25);
+    color: #0f172a;
+}
+
+.cm-badge-ver {
+    background: rgba(11, 13, 18, 0.72);
+    color: #e2e8f0;
+}
+
+.cm-badge-count {
+    background: rgba(11, 13, 18, 0.72);
+    color: #e2e8f0;
+}
+
+.cm-token-badge,
+.cm-gallery-badge-card {
+    font-variant-numeric: tabular-nums;
+}
+
+.cm-badge-fav-heart {
+    color: var(--cm-fav);
+    background: rgba(11, 13, 18, 0.6);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    border: 1px solid rgba(244, 114, 182, 0.35);
+    border-radius: 50%;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    font-size: 13px;
+    flex-shrink: 0;
+    order: -1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.cm-badge-fav-heart svg {
+    width: 12px;
+    height: 12px;
+    fill: var(--cm-fav);
+    display: block;
+}
+
+/* ---------- Card Hover Quick Actions ---------- */
+.cm-card-actions {
+    position: absolute;
+    bottom: 62px;
+    right: 7px;
+    display: flex;
+    gap: 5px;
+    z-index: var(--cm-z-index-card-hover-action, 10);
+    opacity: 0;
+    transform: translateY(3px);
+    transition: opacity var(--cm-duration-fast) var(--cm-ease),
+                transform var(--cm-duration-fast) var(--cm-ease);
+    pointer-events: auto;
+}
+
+.cm-card:hover .cm-card-actions,
+.cm-card:focus-within .cm-card-actions,
+.cm-card.cm-sel .cm-card-actions {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.cm-action-btn {
+    width: 28px;
+    height: 28px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(11, 13, 18, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #f8fafc;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background-color var(--cm-duration-fast) var(--cm-ease),
+                border-color var(--cm-duration-fast) var(--cm-ease),
+                transform var(--cm-duration-fast) var(--cm-ease);
+}
+
+.cm-action-btn:hover {
+    background: var(--cm-primary);
+    border-color: rgba(255, 255, 255, 0.45);
+    transform: scale(1.06);
+}
+
+.cm-action-btn.cm-fav.active {
+    color: var(--cm-warning);
+    border-color: rgba(245, 158, 11, 0.65);
+    background: rgba(245, 158, 11, 0.2);
+}
+
+/* ---------- Card Footer Info & Tags ---------- */
+.cm-card-info {
+    position: relative;
+    z-index: var(--cm-z-index-card-info, 5);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+    margin-top: auto;
+}
+
+.cm-card-tags {
+    display: flex;
+    gap: 3px;
+    margin-bottom: 5px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    pointer-events: none;
+    height: 17px;
+    align-items: center;
+}
+
+.cm-card-tag {
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.cm-card-tag-more {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: rgba(248, 250, 252, 0.78);
+    flex-shrink: 0;
+}
+
+.cm-name {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: #ffffff;
+    margin-bottom: 2px;
+    line-height: 1.25;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.cm-note {
+    font-size: 10.5px;
+    color: rgba(226, 232, 240, 0.78);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    height: 15px;
+}
+
+/* Minimal Card Mode */
+.cm-minimal .cm-card-actions,
+.cm-minimal .cm-card-tags,
+.cm-minimal .cm-note,
+.cm-minimal .cm-badge-dup,
+.cm-minimal .cm-badge-count {
+    display: none !important;
+}
+
+.cm-minimal .cm-name {
+    font-size: 11px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    margin-bottom: 0;
+    line-height: 1.2;
+}
+
+/* Settings Visibility Toggles */
+.cm-hide-hover-btns .cm-card-actions,
+body.hide-card-buttons .cm-card-actions {
+    display: none !important;
+}
+
+.cm-hide-card-note .cm-note,
+body.hide-card-note .cm-note {
+    display: none !important;
+}
+
+/* ---------- Cover Display Modes (SFW Blur / No-Image) ---------- */
+.cm-card-img-blur {
+    filter: blur(20px);
+    transform: scale(1.12);
+    transform-origin: center center;
+}
+
+.cm-card-no-image {
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(circle at 30% 20%, #1c2235 0%, #0d1018 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    overflow: hidden;
+    border-radius: 11px;
+}
+
+.cm-card-no-image-name {
+    color: #f1f5f9;
+    font-size: 15px;
+    font-weight: 600;
+    text-align: center;
+    word-break: break-word;
+    line-height: 1.4;
+    max-width: 100%;
+    display: -webkit-box;
+    -webkit-line-clamp: 5;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    hyphens: auto;
+}
+
+.cm-theme-light .cm-card-no-image {
+    background: radial-gradient(circle at 30% 20%, #262e42 0%, #141824 100%);
+}
+
+/* Container queries for compact cards */
+@container card (max-width: 120px) {
+    .cm-card-no-image {
+        padding: 8px;
+    }
+    .cm-card-no-image-name {
+        font-size: 12px;
+        -webkit-line-clamp: 4;
+    }
+}
+
+@container card (max-width: 100px) {
+    .cm-token-badge,
+    .cm-gallery-badge-card {
+        display: none !important;
+    }
+}

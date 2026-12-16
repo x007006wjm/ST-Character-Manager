@@ -1,0 +1,327 @@
+/* ============================================================
+ * Obsidian Studio Design System — Tokens & Base Foundations
+ * Dual Theme: Obsidian Dark (.cm-theme-dark) & Porcelain Light (.cm-theme-light)
+ * ============================================================ */
+
+/*
+ * z-index 层级规范
+ * =================
+ * 900000+   : 系统级 (Toast、强制覆盖层)
+ * 800000+   : 阻断级 (免责声明、全局 Loading)
+ * 700000+   : 弹窗级 (确认对话框、图片预览、详情页、批量操作)
+ * 600000+   : 页面级 (主界面容器)
+ * 1000-9999 : 组件级 (下拉菜单、工具提示)
+ * 1-999     : 基础级 (内部元素、按钮、徽章)
+ */
+
+:root {
+    --cm-card-width: 160px;
+    --cm-sidebar-width: 184px;
+
+    /* Typography */
+    --cm-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+    --cm-font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+    /* Radii */
+    --cm-radius-xs: 4px;
+    --cm-radius-sm: 6px;
+    --cm-radius: 10px;
+    --cm-radius-lg: 14px;
+    --cm-radius-xl: 18px;
+    --cm-radius-pill: 9999px;
+
+    /* Motion */
+    --cm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --cm-ease-snappy: cubic-bezier(0.2, 0, 0, 1);
+    --cm-duration-fast: 140ms;
+    --cm-duration: 200ms;
+    --cm-duration-slow: 280ms;
+
+    /* Shared z-index contract */
+    --cm-z-index-base: 1;
+    --cm-z-index-card-info: 5;
+    --cm-z-index-badge: 10;
+    --cm-z-index-card-hover-action: 10;
+    --cm-z-index-resizer: 10;
+    --cm-z-index-decorative-element: 10;
+    --cm-z-index-tag-close-button: 20;
+    --cm-z-index-floating-button: 100;
+    --cm-z-index-component-autocomplete: 1000;
+    --cm-z-index-overlay-main: 600000;
+    --cm-z-index-modal-detail: 700000;
+    --cm-z-index-modal-tag-editor: 700010;
+    --cm-z-index-modal-confirm: 700020;
+    --cm-z-index-modal-cropper: 700020;
+    --cm-z-index-modal-import-progress: 700030;
+    --cm-z-index-modal-image-preview: 700040;
+    --cm-z-index-modal-dropdown: 700100;
+    --cm-z-index-modal-loading: 800000;
+    --cm-z-index-toast-progress: 900000;
+    --cm-z-index-system-force-overlay: 900001;
+    --cm-z-index-dynamic-overlay-max: 2147483645;
+    --cm-z-index-translation-overlay: 2147483646;
+    --cm-z-index-import-tag-overlay: 2147483647;
+}
+
+/* ============================================================
+ * Dark Mode — Obsidian Studio
+ * ============================================================ */
+.cm-theme-dark {
+    --cm-bg: #0b0d12;
+    --cm-bg-sec: #11141c;
+    --cm-bg-ter: #171c27;
+    --cm-card-bg: #141823;
+    --cm-surface-elevated: #1c2230;
+    --cm-surface-glass: rgba(17, 20, 28, 0.84);
+    --cm-input-bg: #0e1118;
+
+    --cm-border: rgba(255, 255, 255, 0.085);
+    --cm-border-subtle: rgba(255, 255, 255, 0.05);
+    --cm-border-strong: rgba(255, 255, 255, 0.15);
+
+    --cm-text: #f1f5f9;
+    --cm-text-sec: #94a3b8;
+    --cm-text-muted: #64748b;
+
+    --cm-hover: rgba(255, 255, 255, 0.055);
+    --cm-bg-hover: rgba(255, 255, 255, 0.055);
+    --cm-active: rgba(99, 102, 241, 0.16);
+
+    --cm-primary: #6366f1;
+    --cm-primary-hover: #5254e6;
+    --cm-primary-soft: rgba(99, 102, 241, 0.14);
+    --cm-primary-border: rgba(99, 102, 241, 0.38);
+    --cm-primary-glow: rgba(99, 102, 241, 0.28);
+
+    --cm-accent: #818cf8;
+    --cm-accent-bg: rgba(99, 102, 241, 0.16);
+    --cm-accent-text: #a5b4fc;
+
+    --cm-success: #10b981;
+    --cm-success-hover: #059669;
+    --cm-success-soft: rgba(16, 185, 129, 0.14);
+    --cm-success-border: rgba(16, 185, 129, 0.34);
+
+    --cm-warning: #f59e0b;
+    --cm-warning-soft: rgba(245, 158, 11, 0.14);
+    --cm-warning-border: rgba(245, 158, 11, 0.34);
+
+    --cm-danger: #ef4444;
+    --cm-danger-soft: rgba(239, 68, 68, 0.13);
+    --cm-danger-border: rgba(239, 68, 68, 0.38);
+
+    --cm-ai: #a78bfa;
+    --cm-ai-soft: rgba(139, 92, 246, 0.14);
+    --cm-ai-border: rgba(139, 92, 246, 0.34);
+
+    --cm-fav: #f472b6;
+    --cm-fav-soft: rgba(244, 114, 182, 0.15);
+
+    --cm-btn-sec-bg: rgba(255, 255, 255, 0.035);
+    --cm-btn-sec-text: #e2e8f0;
+
+    --cm-overlay: rgba(4, 6, 10, 0.78);
+    --cm-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+    --cm-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    --cm-shadow-lg: 0 24px 64px -12px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.06);
+
+    --cm-scrollbar-thumb: rgba(148, 163, 184, 0.22);
+    --cm-scrollbar-thumb-hover: rgba(148, 163, 184, 0.38);
+
+    color-scheme: dark;
+}
+
+/* ============================================================
+ * Light Mode — Porcelain Studio
+ * ============================================================ */
+.cm-theme-light {
+    --cm-bg: #f4f6fa;
+    --cm-bg-sec: #ffffff;
+    --cm-bg-ter: #edf0f6;
+    --cm-card-bg: #ffffff;
+    --cm-surface-elevated: #ffffff;
+    --cm-surface-glass: rgba(255, 255, 255, 0.88);
+    --cm-input-bg: #ffffff;
+
+    --cm-border: rgba(15, 23, 42, 0.095);
+    --cm-border-subtle: rgba(15, 23, 42, 0.055);
+    --cm-border-strong: rgba(15, 23, 42, 0.16);
+
+    --cm-text: #0f172a;
+    --cm-text-sec: #475569;
+    --cm-text-muted: #64748b;
+
+    --cm-hover: rgba(15, 23, 42, 0.045);
+    --cm-bg-hover: rgba(15, 23, 42, 0.045);
+    --cm-active: rgba(79, 70, 229, 0.09);
+
+    --cm-primary: #4f46e5;
+    --cm-primary-hover: #4338ca;
+    --cm-primary-soft: rgba(79, 70, 229, 0.09);
+    --cm-primary-border: rgba(79, 70, 229, 0.3);
+    --cm-primary-glow: rgba(79, 70, 229, 0.18);
+
+    --cm-accent: #4f46e5;
+    --cm-accent-bg: rgba(79, 70, 229, 0.09);
+    --cm-accent-text: #4338ca;
+
+    --cm-success: #059669;
+    --cm-success-hover: #047857;
+    --cm-success-soft: rgba(5, 150, 105, 0.1);
+    --cm-success-border: rgba(5, 150, 105, 0.28);
+
+    --cm-warning: #d97706;
+    --cm-warning-soft: rgba(217, 119, 6, 0.1);
+    --cm-warning-border: rgba(217, 119, 6, 0.28);
+
+    --cm-danger: #dc2626;
+    --cm-danger-soft: rgba(220, 38, 38, 0.09);
+    --cm-danger-border: rgba(220, 38, 38, 0.3);
+
+    --cm-ai: #7c3aed;
+    --cm-ai-soft: rgba(124, 58, 237, 0.09);
+    --cm-ai-border: rgba(124, 58, 237, 0.26);
+
+    --cm-fav: #ec4899;
+    --cm-fav-soft: rgba(236, 72, 153, 0.1);
+
+    --cm-btn-sec-bg: rgba(15, 23, 42, 0.03);
+    --cm-btn-sec-text: #1e293b;
+
+    --cm-overlay: rgba(15, 23, 42, 0.48);
+    --cm-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.07);
+    --cm-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.11), 0 0 0 1px rgba(15, 23, 42, 0.05);
+    --cm-shadow-lg: 0 22px 54px -12px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.06);
+
+    --cm-scrollbar-thumb: rgba(100, 116, 139, 0.26);
+    --cm-scrollbar-thumb-hover: rgba(100, 116, 139, 0.45);
+
+    color-scheme: light;
+}
+
+/* ============================================================
+ * Shared Scoped Reset, Scrollbars, Focus Rings & Keyframes
+ * ============================================================ */
+#charManagerModal,
+.cm-detail-overlay,
+.cm-tag-editor-overlay,
+.cm-gallery-overlay,
+.cm-gallery-lightbox,
+.cm-cropper-overlay,
+.cm-progress-overlay,
+.cm-random-menu,
+.cm-float-ball {
+    font-family: var(--cm-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    box-sizing: border-box;
+}
+
+#charManagerModal *,
+.cm-detail-overlay *,
+.cm-tag-editor-overlay *,
+.cm-gallery-overlay *,
+.cm-gallery-lightbox *,
+.cm-cropper-overlay * {
+    box-sizing: border-box;
+}
+
+/* Accessible focus-visible indicator across all interactive controls */
+#charManagerModal :focus-visible,
+.cm-detail-overlay :focus-visible,
+.cm-tag-editor-overlay :focus-visible,
+.cm-gallery-overlay :focus-visible,
+.cm-gallery-lightbox :focus-visible,
+.cm-cropper-overlay :focus-visible {
+    outline: 2px solid var(--cm-primary);
+    outline-offset: 2px;
+}
+
+/* Refined studio scrollbars */
+#charManagerModal ::-webkit-scrollbar,
+.cm-detail-overlay ::-webkit-scrollbar,
+.cm-tag-editor-overlay ::-webkit-scrollbar,
+.cm-gallery-overlay ::-webkit-scrollbar,
+.cm-gallery-lightbox ::-webkit-scrollbar,
+.cm-cropper-overlay ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+#charManagerModal ::-webkit-scrollbar-track,
+.cm-detail-overlay ::-webkit-scrollbar-track,
+.cm-tag-editor-overlay ::-webkit-scrollbar-track,
+.cm-gallery-overlay ::-webkit-scrollbar-track,
+.cm-gallery-lightbox ::-webkit-scrollbar-track,
+.cm-cropper-overlay ::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+#charManagerModal ::-webkit-scrollbar-thumb,
+.cm-detail-overlay ::-webkit-scrollbar-thumb,
+.cm-tag-editor-overlay ::-webkit-scrollbar-thumb,
+.cm-gallery-overlay ::-webkit-scrollbar-thumb,
+.cm-gallery-lightbox ::-webkit-scrollbar-thumb,
+.cm-cropper-overlay ::-webkit-scrollbar-thumb {
+    background-color: var(--cm-scrollbar-thumb);
+    border-radius: var(--cm-radius-pill);
+}
+
+#charManagerModal ::-webkit-scrollbar-thumb:hover,
+.cm-detail-overlay ::-webkit-scrollbar-thumb:hover,
+.cm-tag-editor-overlay ::-webkit-scrollbar-thumb:hover,
+.cm-gallery-overlay ::-webkit-scrollbar-thumb:hover,
+.cm-gallery-lightbox ::-webkit-scrollbar-thumb:hover,
+.cm-cropper-overlay ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--cm-scrollbar-thumb-hover);
+}
+
+/* Shared Animations */
+@keyframes cmFadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes cmModalIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes spin {
+    100% {
+        transform: rotate(360deg);
+    }
+}
+
+.rotating {
+    animation: spin 1s linear infinite;
+    transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #charManagerModal *,
+    .cm-detail-overlay *,
+    .cm-tag-editor-overlay *,
+    .cm-gallery-overlay *,
+    .cm-gallery-lightbox *,
+    .cm-cropper-overlay *,
+    .cm-progress-overlay *,
+    .cm-float-ball {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

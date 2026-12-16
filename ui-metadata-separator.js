@@ -11,82 +11,89 @@ export function openMetadataSeparatorDialog() {
     let html = `
     <div class="cm-metadata-separator">
         <style>
-            .cm-metadata-separator { padding: 10px; display: flex; flex-direction: column; gap: 15px; }
+            .cm-metadata-separator { padding: 4px; display: flex; flex-direction: column; gap: 14px; }
             .cm-ms-upload-area {
-                border: 2px dashed var(--SmartThemeBorderColor, #555);
-                border-radius: 8px;
-                padding: 40px 20px;
+                border: 1.5px dashed var(--cm-border-strong);
+                border-radius: var(--cm-radius-lg, 14px);
+                padding: 36px 20px;
                 text-align: center;
                 cursor: pointer;
-                transition: background-color 0.2s;
-                background-color: var(--SmartThemeBlurTintColor, rgba(0,0,0,0.1));
+                transition: background-color 0.2s, border-color 0.2s;
+                background-color: var(--cm-bg);
+                color: var(--cm-text);
             }
             .cm-ms-upload-area:hover, .cm-ms-upload-area.drag-over {
-                background-color: var(--SmartThemeBlurTintColorHover, rgba(255,255,255,0.05));
-                border-color: var(--SmartThemeQuoteColor, #888);
+                background-color: var(--cm-primary-soft);
+                border-color: var(--cm-primary);
             }
-            .cm-ms-upload-icon { font-size: 32px; margin-bottom: 10px; opacity: 0.8; }
-            .cm-ms-upload-text { font-size: 14px; opacity: 0.8; }
+            .cm-ms-upload-icon { display: flex; justify-content: center; margin-bottom: 10px; color: var(--cm-accent); }
+            .cm-ms-upload-icon svg { width: 32px; height: 32px; }
+            .cm-ms-upload-text { font-size: 13.5px; color: var(--cm-text-sec); }
             
-            .cm-ms-result-area { display: none; flex-direction: column; gap: 10px; }
+            .cm-ms-result-area { display: none; flex-direction: column; gap: 12px; }
             .cm-ms-preview {
                 display: flex;
                 align-items: flex-start;
-                gap: 15px;
-                background: var(--SmartThemeBlurTintColor, rgba(0,0,0,0.2));
-                padding: 10px;
-                border-radius: 6px;
+                gap: 14px;
+                background: var(--cm-bg-ter);
+                border: 1px solid var(--cm-border);
+                padding: 12px;
+                border-radius: var(--cm-radius, 10px);
             }
             .cm-ms-preview img {
                 max-height: 120px;
                 max-width: 120px;
                 object-fit: contain;
-                border-radius: 4px;
-                background: #000;
+                border-radius: var(--cm-radius-sm, 6px);
+                background: var(--cm-bg);
+                border: 1px solid var(--cm-border);
             }
             .cm-ms-file-info {
                 flex: 1;
                 display: flex;
                 flex-direction: column;
-                gap: 5px;
+                gap: 8px;
                 overflow: hidden;
             }
-            .cm-ms-filename { font-weight: bold; font-size: 14px; word-break: break-all; }
-            .cm-ms-actions { display: flex; gap: 10px; margin-top: auto; }
+            .cm-ms-filename { font-weight: 600; font-size: 13.5px; color: var(--cm-text); word-break: break-all; }
+            .cm-ms-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
             
             .cm-ms-json-container {
                 position: relative;
-                background: #1e1e1e;
-                border-radius: 6px;
-                border: 1px solid #333;
+                background: var(--cm-bg);
+                border-radius: var(--cm-radius, 10px);
+                border: 1px solid var(--cm-border);
                 display: flex;
                 flex-direction: column;
+                overflow: hidden;
             }
             .cm-ms-json-header {
-                padding: 8px 12px;
-                background: #2d2d2d;
-                border-bottom: 1px solid #333;
-                border-radius: 6px 6px 0 0;
+                padding: 9px 14px;
+                background: var(--cm-bg-ter);
+                border-bottom: 1px solid var(--cm-border);
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
                 font-size: 12px;
+                font-weight: 600;
+                color: var(--cm-text-sec);
             }
             .cm-ms-json-body {
                 margin: 0;
-                padding: 12px;
+                padding: 12px 14px;
                 max-height: 300px;
                 overflow-y: auto;
-                font-family: monospace;
+                font-family: var(--cm-font-mono, monospace);
                 font-size: 12px;
-                color: #d4d4d4;
+                line-height: 1.55;
+                color: var(--cm-text);
                 white-space: pre-wrap;
                 word-break: break-all;
             }
         </style>
         
         <div class="cm-ms-upload-area" id="cmMsUploadArea">
-            <div class="cm-ms-upload-icon">${ICONS.UPLOAD || '📁'}</div>
+            <div class="cm-ms-upload-icon">${ICONS.upload}</div>
             <div class="cm-ms-upload-text">点击或将 PNG 角色卡拖拽到此处解析</div>
             <input type="file" id="cmMsFileInput" accept="image/png" style="display:none">
         </div>
@@ -98,10 +105,10 @@ export function openMetadataSeparatorDialog() {
                     <div class="cm-ms-filename" id="cmMsFileName">filename.png</div>
                     <div class="cm-ms-actions">
                         <div class="cm-btn cm-btn-primary" id="cmMsBtnSaveJson">
-                            ${ICONS.DOWNLOAD || '💾'} 保存 JSON
+                            ${ICONS.download} 保存 JSON
                         </div>
                         <div class="cm-btn cm-btn-primary" id="cmMsBtnSavePng">
-                            ${ICONS.image || '🖼️'} 保存原图
+                            ${ICONS.image} 保存原图
                         </div>
                         <div class="cm-btn cm-btn-secondary" id="cmMsBtnClear">清空</div>
                     </div>
